@@ -1,0 +1,146 @@
+---
+# Wolper C/C++ formatting rules.
+# Style goals:
+#   * opening brace stays on the same line as the signature / control statement
+#   * parameter and argument lists are never wrapped, everything on one line
+#   * one tab of indentation per scope level
+#
+# Requires clang-format 19 or newer (uses the post-19 option names).
+Language: Cpp
+BasedOnStyle: LLVM
+Standard: c++20
+
+# --- Indentation ------------------------------------------------------------
+UseTab: Never
+TabWidth: 4
+IndentWidth: 4
+ContinuationIndentWidth: 4
+ConstructorInitializerIndentWidth: 4
+AccessModifierOffset: -4
+NamespaceIndentation: All
+IndentCaseLabels: true
+IndentCaseBlocks: false
+IndentPPDirectives: None
+IndentExternBlock: NoIndent
+IndentWrappedFunctionNames: false
+LambdaBodyIndentation: Signature
+
+# --- Braces on the same line ------------------------------------------------
+BreakBeforeBraces: Attach
+Cpp11BracedListStyle: true
+InsertBraces: false
+BraceWrapping:
+  AfterCaseLabel: false
+  AfterClass: false
+  AfterControlStatement: Never
+  AfterEnum: false
+  AfterFunction: false
+  AfterNamespace: false
+  AfterStruct: false
+  AfterUnion: false
+  AfterExternBlock: false
+  BeforeCatch: false
+  BeforeElse: false
+  BeforeLambdaBody: false
+  BeforeWhile: false
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+  SplitEmptyNamespace: false
+
+# --- Never split parameter / argument lists ---------------------------------
+# A very large column limit plus bin packing keeps signatures and calls on a
+# single line. ColumnLimit must stay > 0, because 0 makes clang-format preserve
+# the existing (already wrapped) line breaks instead of joining them.
+ColumnLimit: 400
+BinPackParameters: BinPack
+BinPackArguments: true
+AllowAllParametersOfDeclarationOnNextLine: true
+AllowAllArgumentsOnNextLine: true
+AlignAfterOpenBracket: Align
+BreakAfterReturnType: Automatic
+BreakTemplateDeclarations: Yes
+BreakConstructorInitializers: BeforeColon
+BreakInheritanceList: BeforeColon
+PackConstructorInitializers: NextLine
+BreakStringLiterals: false
+ReflowComments: Never
+PenaltyBreakAssignment: 1000000
+PenaltyBreakBeforeFirstCallParameter: 1000000
+PenaltyBreakComment: 1000000
+PenaltyBreakFirstLessLess: 1000000
+PenaltyBreakOpenParenthesis: 1000000
+PenaltyBreakString: 1000000
+PenaltyBreakTemplateDeclaration: 1000000
+PenaltyExcessCharacter: 1
+PenaltyIndentedWhitespace: 0
+PenaltyReturnTypeOnItsOwnLine: 1000000
+
+# --- Short constructs -------------------------------------------------------
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLambdasOnASingleLine: All
+AllowShortLoopsOnASingleLine: false
+
+# --- Pointers, references, spacing ------------------------------------------
+DerivePointerAlignment: false
+PointerAlignment: Left
+ReferenceAlignment: Left
+QualifierAlignment: Leave
+SpaceAfterCStyleCast: false
+SpaceAfterLogicalNot: false
+SpaceAfterTemplateKeyword: false
+SpaceBeforeAssignmentOperators: true
+SpaceBeforeCaseColon: false
+SpaceBeforeCpp11BracedList: false
+SpaceBeforeCtorInitializerColon: true
+SpaceBeforeInheritanceColon: true
+SpaceBeforeParens: ControlStatements
+SpaceBeforeRangeBasedForLoopColon: true
+SpaceBeforeSquareBrackets: false
+SpaceInEmptyBlock: false
+SpacesBeforeTrailingComments: 1
+SpacesInAngles: Never
+SpacesInContainerLiterals: false
+SpacesInSquareBrackets: false
+SpacesInParens: Never
+BitFieldColonSpacing: Both
+
+# --- Alignment --------------------------------------------------------------
+AlignConsecutiveAssignments: None
+AlignConsecutiveBitFields: None
+AlignConsecutiveDeclarations: None
+AlignConsecutiveMacros: None
+AlignEscapedNewlines: Left
+AlignOperands: Align
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 0
+BreakBeforeBinaryOperators: None
+BreakBeforeTernaryOperators: true
+
+# --- Includes ---------------------------------------------------------------
+# Never reorder includes: Windows headers in this project depend on inclusion
+# order (windows.h before tlhelp32.h, d3d11.h before the kiero/ImGui backends).
+SortIncludes: Never
+IncludeBlocks: Preserve
+SortUsingDeclarations: Never
+
+# --- Misc -------------------------------------------------------------------
+CompactNamespaces: false
+FixNamespaceComments: true
+MaxEmptyLinesToKeep: 1
+KeepEmptyLines:
+  AtEndOfFile: false
+  AtStartOfBlock: false
+  AtStartOfFile: false
+EmptyLineBeforeAccessModifier: LogicalBlock
+EmptyLineAfterAccessModifier: Never
+InsertNewlineAtEOF: true
+SeparateDefinitionBlocks: Leave
+LineEnding: CRLF
+InsertTrailingCommas: None
+RemoveSemicolon: false
+

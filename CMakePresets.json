@@ -1,0 +1,37 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 20,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "all",
+      "inherits": "base",
+      "displayName": "All Wolper products",
+      "cacheVariables": {
+        "WOLPER_PRODUCT": "ALL"
+      }
+    },
+    {
+      "name": "web",
+      "inherits": "base",
+      "displayName": "Browser viewers (emscripten, needs EMSDK)",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"
+    }
+  ],
+  "buildPresets": [
+    { "name": "all", "configurePreset": "all", "configuration": "Release" },
+    { "name": "web", "configurePreset": "web", "configuration": "Release" }
+  ]
+}

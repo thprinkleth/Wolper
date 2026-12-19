@@ -1,0 +1,32 @@
+# Paths clang-format must never touch (clang-format 18+ reads this file).
+# The format.ps1 script applies the same exclusions for older clang-format
+# versions, so keep both lists in sync.
+
+# Third-party / vendored code
+ext/*
+*/ext/*
+node_modules/*
+*/node_modules/*
+
+# Generated SDK
+SDK/*
+*/SDK/*
+sdk/*
+*/sdk/*
+SDK.hpp
+*/SDK.hpp
+
+# Build output
+out/*
+*/out/*
+build/*
+cmake-build-*/*
+*/CMakeFiles/*
+
+# Assets and tooling
+assets/*
+*/assets/*
+.github/*
+.idea/*
+.vs/*
+

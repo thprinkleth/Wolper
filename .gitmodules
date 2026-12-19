@@ -1,0 +1,15 @@
+[submodule "runtime/products/crosshair"]
+	path = runtime/products/crosshair
+	url = ../Wolper-Crosshair
+[submodule "runtime/products/matchledger"]
+	path = runtime/products/matchledger
+	url = ../Wolper-MatchLedger
+[submodule "runtime/products/performance"]
+	path = runtime/products/performance
+	url = ../Wolper-Performance
+[submodule "runtime/products/replay"]
+	path = runtime/products/replay
+	url = ../Wolper-Replay
+[submodule "runtime/products/scoreboard"]
+	path = runtime/products/scoreboard
+	url = ../Wolper-Scoreboard

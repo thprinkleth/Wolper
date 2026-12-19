@@ -1,0 +1,26 @@
+# Tempest's game-file reader (runtime/ext/tempest) as a static library for the DLLs that read the game's
+# packages (UpkTool.cpp). runtime/CMakeLists.txt builds it.
+[package]
+name = "wolper-upk"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+tempest-assets = { path = "../../../ext/tempest/crates/tempest-assets" }
+serde_json = { version = "1", features = ["preserve_order"] }
+libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"] }
+
+[target.'cfg(windows)'.dependencies]
+# v2: v3 frees its main heap when the thread that loaded the DLL exits (Tempest loads mods from a short-lived
+# thread), and the next thread given that thread's TEB crashes on its first allocation.
+mimalloc = { version = "0.1", default-features = false, features = ["v2"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+
+[workspace]

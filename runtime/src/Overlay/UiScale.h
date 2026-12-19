@@ -1,0 +1,22 @@
+#pragma once
+
+struct ImVec2;
+
+namespace UiScale {
+    inline constexpr float kMinimum = 0.60f;
+    inline constexpr float kMaximum = 2.00f;
+    inline constexpr float kDefault = 1.00f;
+
+    float Clamp(float scale);
+
+    float Current();
+
+    // Call before ImGui::NewFrame. A change of size zooms the window in use
+    // about the pointer, so the control under the pointer stays under it.
+    void ApplyToFrame();
+
+    // Where the pointer moved this frame, in screen pixels; false when it did
+    // not move. ImGui rounds its pointer to whole interface units, which move
+    // when the size changes, so a still pointer would seem to move.
+    bool PointerMove(ImVec2& pixels);
+} // namespace UiScale

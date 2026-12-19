@@ -1,0 +1,12 @@
+/build/
+/out/
+/output/
+/cmake-build*/
+/.idea/
+/.vs/
+.clangd
+.DS_Store
+__pycache__/
+
+# Product folders that are not submodules here are private clones.
+/runtime/products/*
