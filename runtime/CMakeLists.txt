@@ -203,9 +203,11 @@ if(NOT TARGET WolperUpkTool)
     target_compile_definitions(WolperUpkTool PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(WolperUpkTool PRIVATE /W4 /EHsc /Gy /Gw /GR-)
     # The system libraries `cargo rustc -- --print native-static-libs` lists.
+    # Some Rust versions' standard library also imports WaitOnAddress from
+    # synchronization, which 1.98 leaves out of that list.
     target_link_libraries(WolperUpkTool PUBLIC "${WOLPER_UPK_LIBRARY}"
         advapi32 bcrypt dbghelp kernel32 legacy_stdio_definitions ntdll psapi
-        shell32 user32 userenv ws2_32)
+        shell32 synchronization user32 userenv ws2_32)
     set_target_properties(WolperUpkTool PROPERTIES
         MSVC_RUNTIME_LIBRARY "MultiThreaded"
         FOLDER "Wolper/Dependencies")
