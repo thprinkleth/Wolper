@@ -22,6 +22,11 @@ struct OverlayState {
     // every frame while the menu is closed.
     bool uiFewerRedraws = false;
     bool streamerMode = false;
+    bool streamerHideLocal = true;
+    bool streamerHideOthers = true;
+    bool streamerHideFriends = true;
+    // Wolper's own panels keep showing names and IDs.
+    bool streamerGameOnly = false;
     bool firstLoadNoticeShown = false;
     // Product tab ids in the order the player arranged the dock, including
     // products that are not loaded. Each id appears once; unlisted tabs

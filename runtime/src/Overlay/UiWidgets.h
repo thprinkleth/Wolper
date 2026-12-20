@@ -163,6 +163,8 @@ namespace UiWidgets {
     // `description` shows on hover. A zero height fits the content. Returns
     // true when chosen while not selected.
     bool ChoiceCard(const char* strId, const char* title, const char* detail, const char* description, bool selected, const ImVec2& size, TileIconFn icon = nullptr, int iconValue = 0);
+    // A ChoiceCard that turns a setting on and off, shown selected while on.
+    bool ToggleCard(const char* strId, const char* title, const char* detail, bool* value, const ImVec2& size, TileIconFn icon = nullptr, int iconValue = 0);
 
     // Rows: the label on the left, the control on the right. A `help` text
     // shows behind a "?" after the label; leave it out when the label says

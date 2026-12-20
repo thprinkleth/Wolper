@@ -493,6 +493,93 @@ namespace OverlayMenuSections {
         }
     }
 
+    namespace {
+        enum StreamerIcon {
+            StreamerMe,
+            StreamerOthers,
+            StreamerFriends
+        };
+
+        // Head and shoulders, from about size above center to size below it.
+        void DrawPerson(ImDrawList* draw, const ImVec2 center, const float size, const ImU32 color) {
+            draw->AddCircleFilled(ImVec2(center.x, std::round(center.y - size * 0.45f)), std::round(size * 0.38f), color, 20);
+            const float half = std::round(size * 0.74f);
+            draw->AddRectFilled(ImVec2(center.x - half, std::round(center.y + size * 0.1f)), ImVec2(center.x + half, std::round(center.y + size * 0.95f)), color, half, ImDrawFlags_RoundCornersTop);
+        }
+
+        void DrawHeart(ImDrawList* draw, const ImVec2 center, const float size, const ImU32 color) {
+            const float lobe = size * 0.52f;
+            draw->AddCircleFilled(ImVec2(center.x - lobe * 0.95f, center.y - lobe * 0.35f), lobe, color, 16);
+            draw->AddCircleFilled(ImVec2(center.x + lobe * 0.95f, center.y - lobe * 0.35f), lobe, color, 16);
+            draw->AddTriangleFilled(ImVec2(center.x - lobe * 1.9f, center.y - lobe * 0.05f), ImVec2(center.x + lobe * 1.9f, center.y - lobe * 0.05f), ImVec2(center.x, center.y + lobe * 2.0f), color);
+        }
+
+        void DrawStreamerHideIcon(ImDrawList* draw, const ImVec2 center, const float iconSize, const ImU32 color, const int kind) {
+            // People read small at the cards' icon size.
+            const float size = iconSize * 1.25f;
+            if (kind == StreamerMe) {
+                DrawPerson(draw, center, size, color);
+                return;
+            }
+            if (kind == StreamerOthers) {
+                const float step = std::round(size * 1.4f);
+                const float sideSize = size * 0.82f;
+                DrawPerson(draw, ImVec2(center.x - step, center.y + size - sideSize), sideSize, ScaleAlpha(color, 0.55f));
+                DrawPerson(draw, ImVec2(center.x + step, center.y + size - sideSize), sideSize, ScaleAlpha(color, 0.55f));
+                DrawPerson(draw, center, size, color);
+                return;
+            }
+            const float step = std::round(size * 0.9f);
+            DrawPerson(draw, ImVec2(center.x - step, center.y), size, color);
+            DrawPerson(draw, ImVec2(center.x + step, center.y), size, color);
+            DrawHeart(draw, ImVec2(center.x, std::round(center.y - size * 1.05f)), size * 0.42f, color);
+        }
+
+        // A screen with the game's name tag at its foot and Wolper's panel in its corner, filled where names
+        // are hidden.
+        void DrawStreamerWhereIcon(ImDrawList* draw, const ImVec2 center, const float size, const ImU32 color, const int gameOnly) {
+            const ImVec2 half(std::round(size * 1.5f), std::round(size * 0.95f));
+            const ImVec2 minimum(center.x - half.x, center.y - half.y);
+            const ImVec2 maximum(center.x + half.x, center.y + half.y);
+            draw->AddRect(minimum, maximum, ScaleAlpha(color, 0.45f), 2.0f, 0, 1.5f);
+            const float inset = std::round(size * 0.4f);
+            draw->AddRectFilled(ImVec2(minimum.x + inset, maximum.y - inset - std::round(size * 0.3f)), ImVec2(minimum.x + inset + std::round(size * 1.2f), maximum.y - inset), color, 1.0f);
+            const ImVec2 panelMinimum(maximum.x - inset - std::round(size * 0.9f), minimum.y + inset);
+            const ImVec2 panelMaximum(maximum.x - inset, minimum.y + inset + std::round(size * 0.85f));
+            if (gameOnly)
+                draw->AddRect(panelMinimum, panelMaximum, ScaleAlpha(color, 0.45f), 1.0f, 0, 1.0f);
+            else
+                draw->AddRectFilled(panelMinimum, panelMaximum, color, 1.0f);
+        }
+
+        float CardWidth(const int count) {
+            const float gap = ImGui::GetStyle().ItemSpacing.x;
+            return std::floor((ImGui::GetContentRegionAvail().x - gap * static_cast<float>(count - 1)) / static_cast<float>(count));
+        }
+
+        void StreamerModeCards() {
+            const float gap = ImGui::GetStyle().ItemSpacing.x;
+            UiWidgets::SubHeader("Hide");
+            const ImVec2 hideSize(CardWidth(3), 0.0f);
+            UiWidgets::ToggleCard("hideLocal", "My name", overlayState.streamerHideLocal ? "Shows as You" : "Shown", &overlayState.streamerHideLocal, hideSize, DrawStreamerHideIcon, StreamerMe);
+            ImGui::SameLine(0.0f, gap);
+            UiWidgets::ToggleCard("hideOthers", "Other players", overlayState.streamerHideOthers ? "Shows as Player" : "Shown", &overlayState.streamerHideOthers, hideSize, DrawStreamerHideIcon, StreamerOthers);
+            ImGui::SameLine(0.0f, gap);
+            // Friends are other players, so they show whenever other players do.
+            bool hideFriends = overlayState.streamerHideOthers && overlayState.streamerHideFriends;
+            ImGui::BeginDisabled(!overlayState.streamerHideOthers);
+            if (UiWidgets::ToggleCard("hideFriends", "Friends and party", hideFriends ? "Shows as Player" : "Shown", &hideFriends, hideSize, DrawStreamerHideIcon, StreamerFriends)) overlayState.streamerHideFriends = hideFriends;
+            ImGui::EndDisabled();
+
+            ImGui::Dummy(ImVec2(0.0f, std::round(ImGui::GetFontSize() * 0.3f)));
+            UiWidgets::SubHeader("Where");
+            const ImVec2 whereSize(CardWidth(2), 0.0f);
+            if (UiWidgets::ChoiceCard("everywhere", "Game and Wolper", nullptr, nullptr, !overlayState.streamerGameOnly, whereSize, DrawStreamerWhereIcon, 0)) overlayState.streamerGameOnly = false;
+            ImGui::SameLine(0.0f, gap);
+            if (UiWidgets::ChoiceCard("gameOnly", "Only the game", nullptr, "Wolper's own panels keep showing names and IDs.", overlayState.streamerGameOnly, whereSize, DrawStreamerWhereIcon, 1)) overlayState.streamerGameOnly = true;
+        }
+    } // namespace
+
     void RenderAppearanceSection() {
         UiWidgets::PageHeader("Appearance", "Colour, size, sounds, drawing, and streaming.");
 
@@ -518,7 +605,13 @@ namespace OverlayMenuSections {
         UiWidgets::EndSection();
 
         UiWidgets::BeginSection("Streaming");
-        UiWidgets::SwitchRow("Streamer mode", &overlayState.streamerMode, "Hides every player name in the game and in Wolper: yours shows as You, everyone else's as Player. Player and match IDs are hidden too.");
+        UiWidgets::SwitchRow("Streamer mode", &overlayState.streamerMode, "Hides player names in the game and in Wolper: yours shows as You, everyone else's as Player. Match IDs and dates, player IDs and ranked stats are hidden too.");
+        if (BeginReveal("streamerModeOptions", overlayState.streamerMode)) {
+            UiWidgets::BeginBlock();
+            StreamerModeCards();
+            UiWidgets::EndBlock();
+            EndReveal();
+        }
         UiWidgets::EndSection();
     }
 

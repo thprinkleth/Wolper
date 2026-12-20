@@ -215,6 +215,10 @@ namespace {
             applied |= ReadValue(root.at("features"), "uiSoundPitch", overlayState.uiSoundPitch);
             applied |= ReadValue(root.at("features"), "uiFewerRedraws", overlayState.uiFewerRedraws);
             applied |= ReadValue(root.at("features"), "streamerMode", overlayState.streamerMode);
+            applied |= ReadValue(root.at("features"), "streamerHideLocal", overlayState.streamerHideLocal);
+            applied |= ReadValue(root.at("features"), "streamerHideOthers", overlayState.streamerHideOthers);
+            applied |= ReadValue(root.at("features"), "streamerHideFriends", overlayState.streamerHideFriends);
+            applied |= ReadValue(root.at("features"), "streamerGameOnly", overlayState.streamerGameOnly);
             applied |= ReadValue(root.at("features"), "firstLoadNoticeShown", overlayState.firstLoadNoticeShown);
             applied |= ReadValue(root.at("features"), "dockOrder", overlayState.dockOrder);
         }
@@ -412,7 +416,18 @@ namespace {
         json root = json::object();
         root["schemaVersion"] = kSettingsSchemaVersion;
         root["features"] = {
-            {"uiAccent", overlayState.uiAccent},   {"uiScale", overlayState.uiScale}, {"uiSounds", overlayState.uiSounds}, {"uiSoundVolume", overlayState.uiSoundVolume}, {"uiSoundPitch", overlayState.uiSoundPitch}, {"uiFewerRedraws", overlayState.uiFewerRedraws}, {"streamerMode", overlayState.streamerMode}, {"firstLoadNoticeShown", overlayState.firstLoadNoticeShown},
+            {"uiAccent", overlayState.uiAccent},
+            {"uiScale", overlayState.uiScale},
+            {"uiSounds", overlayState.uiSounds},
+            {"uiSoundVolume", overlayState.uiSoundVolume},
+            {"uiSoundPitch", overlayState.uiSoundPitch},
+            {"uiFewerRedraws", overlayState.uiFewerRedraws},
+            {"streamerMode", overlayState.streamerMode},
+            {"streamerHideLocal", overlayState.streamerHideLocal},
+            {"streamerHideOthers", overlayState.streamerHideOthers},
+            {"streamerHideFriends", overlayState.streamerHideFriends},
+            {"streamerGameOnly", overlayState.streamerGameOnly},
+            {"firstLoadNoticeShown", overlayState.firstLoadNoticeShown},
             {"dockOrder", overlayState.dockOrder},
         };
         root["keybinds"] = {{"menuToggle", overlayKeybinds.menuToggle}};
@@ -612,6 +627,10 @@ void InitializeSettings(const bool ownsOverlayRuntime) {
     overlayState.uiSoundPitch = 100.0f;
     overlayState.uiFewerRedraws = false;
     overlayState.streamerMode = false;
+    overlayState.streamerHideLocal = true;
+    overlayState.streamerHideOthers = true;
+    overlayState.streamerHideFriends = true;
+    overlayState.streamerGameOnly = false;
     overlayState.firstLoadNoticeShown = false;
     overlayState.dockOrder.clear();
 

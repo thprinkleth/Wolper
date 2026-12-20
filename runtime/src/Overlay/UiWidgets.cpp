@@ -2004,54 +2004,67 @@ namespace UiWidgets {
         return Tile(strId, label, selected, size, nullptr, 0, true);
     }
 
+    namespace {
+        // Returns whether the card was clicked, selected or not.
+        bool Card(const char* strId, const char* title, const char* detail, const char* description, const bool selected, const ImVec2& size, const TileIconFn icon, const int iconValue, const bool soundWhenSelected) {
+            if (!strId || !title) return false;
+
+            const float padding = std::round(FontSize() * 0.8f);
+            const float iconSize = std::round(FontSize() * 0.6f);
+            const float iconHeight = icon ? std::round(iconSize * 2.0f) : 0.0f;
+            const float iconGap = icon ? std::round(FontSize() * 0.5f) : 0.0f;
+            const float detailGap = detail ? std::round(FontSize() * 0.15f) : 0.0f;
+            const float contentHeight = iconHeight + iconGap + FontSize() + (detail ? detailGap + SmallSize() : 0.0f);
+            const ImVec2 cardSize(size.x, size.y > 0.0f ? size.y : contentHeight + padding * 2.0f);
+
+            ImGui::PushID(strId);
+            const ImVec2 position = ImGui::GetCursorScreenPos();
+            const ImGuiID id = ImGui::GetID("##card");
+            const bool clicked = ImGui::InvisibleButton("##card", cardSize);
+            const bool hovered = ImGui::IsItemHovered();
+            if (ImGui::IsItemActivated() && (soundWhenSelected || !selected)) UiFeedback::Play(UiFeedback::Sound::Click);
+            if (hovered) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                Tooltip(description);
+            }
+
+            ImVec2 minimum = position;
+            ImVec2 maximum(position.x + cardSize.x, position.y + cardSize.y);
+            PressBounds(id, ImGui::IsItemActive(), minimum, maximum);
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            constexpr float rounding = Metrics::ControlRounding + 1.0f;
+            const ImU32 background = selected ? Lerp(Palette::Fill, AccentRaw(), 0.22f) : (hovered ? Palette::FillHover : Palette::Fill);
+            draw->AddRectFilled(minimum, maximum, Col(background), rounding);
+            if (selected) draw->AddRect(ImVec2(minimum.x + 1.0f, minimum.y + 1.0f), ImVec2(maximum.x - 1.0f, maximum.y - 1.0f), AccentColor(), rounding - 1.0f, 0, 2.0f);
+
+            const float centerX = (minimum.x + maximum.x) * 0.5f;
+            float y = std::round((minimum.y + maximum.y - contentHeight) * 0.5f);
+            draw->PushClipRect(minimum, maximum, true);
+            if (icon) {
+                icon(draw, ImVec2(centerX, y + iconHeight * 0.5f), iconSize, selected ? AccentBrightColor() : Col(hovered ? Palette::Text : Palette::IconIdle), iconValue);
+                y += iconHeight + iconGap;
+            }
+            ImFont* titleFont = OverlayMenuTheme::StrongFont();
+            draw->AddText(titleFont, FontSize(), Floor(ImVec2(centerX - TextWidth(titleFont, FontSize(), title) * 0.5f, y)), selected ? AccentBrightColor() : Col(Palette::Text), title);
+            if (detail) {
+                y += FontSize() + detailGap;
+                draw->AddText(ImGui::GetFont(), SmallSize(), Floor(ImVec2(centerX - TextWidth(ImGui::GetFont(), SmallSize(), detail) * 0.5f, y)), Col(Palette::TextMuted), detail);
+            }
+            draw->PopClipRect();
+            ImGui::RenderNavCursor(ImRect(position, ImVec2(position.x + cardSize.x, position.y + cardSize.y)), id);
+            ImGui::PopID();
+            return clicked;
+        }
+    } // namespace
+
     bool ChoiceCard(const char* strId, const char* title, const char* detail, const char* description, const bool selected, const ImVec2& size, const TileIconFn icon, const int iconValue) {
-        if (!strId || !title) return false;
+        return Card(strId, title, detail, description, selected, size, icon, iconValue, false) && !selected;
+    }
 
-        const float padding = std::round(FontSize() * 0.8f);
-        const float iconSize = std::round(FontSize() * 0.6f);
-        const float iconHeight = icon ? std::round(iconSize * 2.0f) : 0.0f;
-        const float iconGap = icon ? std::round(FontSize() * 0.5f) : 0.0f;
-        const float detailGap = detail ? std::round(FontSize() * 0.15f) : 0.0f;
-        const float contentHeight = iconHeight + iconGap + FontSize() + (detail ? detailGap + SmallSize() : 0.0f);
-        const ImVec2 cardSize(size.x, size.y > 0.0f ? size.y : contentHeight + padding * 2.0f);
-
-        ImGui::PushID(strId);
-        const ImVec2 position = ImGui::GetCursorScreenPos();
-        const ImGuiID id = ImGui::GetID("##card");
-        const bool clicked = ImGui::InvisibleButton("##card", cardSize);
-        const bool hovered = ImGui::IsItemHovered();
-        if (ImGui::IsItemActivated() && !selected) UiFeedback::Play(UiFeedback::Sound::Click);
-        if (hovered) {
-            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            Tooltip(description);
-        }
-
-        ImVec2 minimum = position;
-        ImVec2 maximum(position.x + cardSize.x, position.y + cardSize.y);
-        PressBounds(id, ImGui::IsItemActive(), minimum, maximum);
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        constexpr float rounding = Metrics::ControlRounding + 1.0f;
-        const ImU32 background = selected ? Lerp(Palette::Fill, AccentRaw(), 0.22f) : (hovered ? Palette::FillHover : Palette::Fill);
-        draw->AddRectFilled(minimum, maximum, Col(background), rounding);
-        if (selected) draw->AddRect(ImVec2(minimum.x + 1.0f, minimum.y + 1.0f), ImVec2(maximum.x - 1.0f, maximum.y - 1.0f), AccentColor(), rounding - 1.0f, 0, 2.0f);
-
-        const float centerX = (minimum.x + maximum.x) * 0.5f;
-        float y = std::round((minimum.y + maximum.y - contentHeight) * 0.5f);
-        draw->PushClipRect(minimum, maximum, true);
-        if (icon) {
-            icon(draw, ImVec2(centerX, y + iconHeight * 0.5f), iconSize, selected ? AccentBrightColor() : Col(hovered ? Palette::Text : Palette::IconIdle), iconValue);
-            y += iconHeight + iconGap;
-        }
-        ImFont* titleFont = OverlayMenuTheme::StrongFont();
-        draw->AddText(titleFont, FontSize(), Floor(ImVec2(centerX - TextWidth(titleFont, FontSize(), title) * 0.5f, y)), selected ? AccentBrightColor() : Col(Palette::Text), title);
-        if (detail) {
-            y += FontSize() + detailGap;
-            draw->AddText(ImGui::GetFont(), SmallSize(), Floor(ImVec2(centerX - TextWidth(ImGui::GetFont(), SmallSize(), detail) * 0.5f, y)), Col(Palette::TextMuted), detail);
-        }
-        draw->PopClipRect();
-        ImGui::RenderNavCursor(ImRect(position, ImVec2(position.x + cardSize.x, position.y + cardSize.y)), id);
-        ImGui::PopID();
-        return clicked && !selected;
+    bool ToggleCard(const char* strId, const char* title, const char* detail, bool* value, const ImVec2& size, const TileIconFn icon, const int iconValue) {
+        if (!value || !Card(strId, title, detail, nullptr, *value, size, icon, iconValue, true)) return false;
+        *value = !*value;
+        return true;
     }
 
     // ---- Rows ----------------------------------------------------------

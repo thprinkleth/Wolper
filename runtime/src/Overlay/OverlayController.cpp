@@ -86,8 +86,10 @@ void UpdateOverlayRuntime() {
     MatchInvite::EnsureInstalled();
 
     const bool inGame = GameContext::RefreshObjects();
-    StreamerMode::SetEnabled(overlayState.streamerMode);
-    StreamerModeHook::Update(overlayState.streamerMode);
+    const StreamerMode::Options streamerOptions{overlayState.streamerHideLocal, overlayState.streamerHideOthers, overlayState.streamerHideFriends};
+    const bool streamerHidesAny = overlayState.streamerMode && (streamerOptions.hideLocal || streamerOptions.hideOthers);
+    StreamerMode::Configure(streamerHidesAny && !overlayState.streamerGameOnly, streamerOptions);
+    StreamerModeHook::Update(streamerHidesAny, streamerOptions);
     const bool inDraft = GameContext::isInDraft.load(std::memory_order_acquire);
     const bool foreground = HookRuntime::window && GetForegroundWindow() == HookRuntime::window;
     const bool hostMatchStarted = GameContext::matchStarted.load(std::memory_order_acquire);
