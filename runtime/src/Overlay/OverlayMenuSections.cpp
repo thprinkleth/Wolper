@@ -494,7 +494,7 @@ namespace OverlayMenuSections {
     }
 
     void RenderAppearanceSection() {
-        UiWidgets::PageHeader("Appearance", "Colour, size, sounds, and drawing.");
+        UiWidgets::PageHeader("Appearance", "Colour, size, sounds, drawing, and streaming.");
 
         UiWidgets::BeginSection("Colour");
         AccentSwatches();
@@ -515,6 +515,10 @@ namespace OverlayMenuSections {
 
         UiWidgets::BeginSection("Drawing");
         UiWidgets::SwitchRow("Fewer redraws", &overlayState.uiFewerRedraws, "Panels over the game are rebuilt 120 times a second instead of every frame while the menu is closed. Saves graphics time at very high frame rates.");
+        UiWidgets::EndSection();
+
+        UiWidgets::BeginSection("Streaming");
+        UiWidgets::SwitchRow("Streamer mode", &overlayState.streamerMode, "Hides every player name in the game and in Wolper: yours shows as You, everyone else's as Player. Player and match IDs are hidden too.");
         UiWidgets::EndSection();
     }
 

@@ -4,13 +4,13 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
-#include <cwchar>
 #include <mutex>
 #include <utility>
 #include <tlhelp32.h>
 
 #include "src/Hooks/HookRuntime.h"
 #include "src/Platform/DebugLog.h"
+#include "src/Platform/ProcessShared.h"
 #include "src/Runtime/ModuleState.h"
 #include "src/State/OverlayState.h"
 
@@ -61,20 +61,8 @@ namespace {
     const ProductHostApi kOwnerHost{sizeof(ProductHostApi), HookRuntime::RenderProductFrame, NotifyOwnerOfInvalidatedObjects, HookRuntime::GraphicsDevice};
 
     std::atomic<std::uint32_t>* SharedWorldViewFlags() {
-        static std::atomic<std::uint32_t>* const flags = []() -> std::atomic<std::uint32_t>* {
-            static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
-            wchar_t name[64]{};
-            swprintf_s(name, L"Local\\WolperWorldView_%lu", static_cast<unsigned long>(GetCurrentProcessId()));
-            // Keep the handle open for process lifetime so later-loaded modules open the same named section.
-            HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(std::atomic<std::uint32_t>), name);
-            if (!mapping) return nullptr;
-            void* view = MapViewOfFile(mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(std::atomic<std::uint32_t>));
-            if (!view) {
-                CloseHandle(mapping);
-                return nullptr;
-            }
-            return static_cast<std::atomic<std::uint32_t>*>(view);
-        }();
+        static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
+        static std::atomic<std::uint32_t>* const flags = ProcessShared::Get<std::atomic<std::uint32_t>>(L"WolperWorldView");
         return flags;
     }
 

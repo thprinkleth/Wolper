@@ -68,6 +68,12 @@ void DetourTransaction::AttachPointer(void** original, void* detour, const char*
     if (error_ != NO_ERROR) Fail("DetourAttach", error_, hook);
 }
 
+void DetourTransaction::DetachPointer(void** original, void* detour, const char* hook) {
+    if (!open_ || error_ != NO_ERROR) return;
+    error_ = DetourDetach(original, detour);
+    if (error_ != NO_ERROR) Fail("DetourDetach", error_, hook);
+}
+
 bool DetourTransaction::Commit() {
     if (!open_) return false;
     open_ = false;

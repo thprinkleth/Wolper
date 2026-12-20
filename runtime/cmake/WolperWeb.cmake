@@ -59,6 +59,7 @@ add_library(WolperWebRuntime STATIC
     "${WOLPER_RUNTIME_ROOT}/src/Platform/DebugLog.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Settings/Settings.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/State/OverlayState.cpp"
+    "${WOLPER_RUNTIME_ROOT}/src/State/StreamerMode.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Web/StbImage.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Web/WebHost.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Web/WebStorage.cpp"

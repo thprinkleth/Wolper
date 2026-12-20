@@ -4,11 +4,13 @@
 #include "src/Game/MatchInvite.h"
 #include "src/Hooks/HookRuntime.h"
 #include "src/Hooks/CursorClipHook.h"
+#include "src/Hooks/StreamerModeHook.h"
 #include "src/Overlay/OverlayInput.h"
 #include "src/Platform/DebugLog.h"
 #include "src/Runtime/ProductExtension.h"
 #include "src/Settings/Settings.h"
 #include "src/State/OverlayState.h"
+#include "src/State/StreamerMode.h"
 
 namespace {
     bool ShouldConfineGameplayCursor() {
@@ -84,6 +86,8 @@ void UpdateOverlayRuntime() {
     MatchInvite::EnsureInstalled();
 
     const bool inGame = GameContext::RefreshObjects();
+    StreamerMode::SetEnabled(overlayState.streamerMode);
+    StreamerModeHook::Update(overlayState.streamerMode);
     const bool inDraft = GameContext::isInDraft.load(std::memory_order_acquire);
     const bool foreground = HookRuntime::window && GetForegroundWindow() == HookRuntime::window;
     const bool hostMatchStarted = GameContext::matchStarted.load(std::memory_order_acquire);

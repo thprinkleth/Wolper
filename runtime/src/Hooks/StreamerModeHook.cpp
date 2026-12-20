@@ -1,0 +1,477 @@
+#include "StreamerModeHook.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cwchar>
+#include <mutex>
+#include <shared_mutex>
+#include <string>
+#include <string_view>
+#include <unordered_set>
+#include <vector>
+#include <windows.h>
+
+#include "DetourTransaction.h"
+#include "SDK.hpp"
+#include "src/Game/GameContext.h"
+#include "src/Platform/DebugLog.h"
+#include "src/Platform/ModuleScanner.h"
+#include "src/State/StreamerMode.h"
+
+namespace {
+    // Scaleform's TextField::SetTextValue(text, html, notifyVariable). Every whole text a field gets, from the
+    // game's code or from a movie's script, passes through it.
+    constexpr const char* kSetTextValuePattern = "40 55 53 56 57 41 55 41 56 41 57 48 8D AC 24 20 F6 FF FF 48 81 EC E0 0A 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 85 D0 09 00 00 45 33 FF 41 0F B6 F8 44 88 44 24 40 44 89 7D 90 48 8B 81 00 01 00 00";
+    // Scaleform's DocView::AppendText(text, length) and DocView::AppendHtml(text, length, condenseWhite,
+    // images): a script's appendText and appendHtml, which add to a field's text.
+    constexpr const char* kAppendTextPattern = "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 30 48 8B D9 48 8B 49 10 49 8B F8 48 8B F2 E8 ? ? ? ? 48 85 C0 74 ? 48 8B 4B 10 4C 8D 48 FF 4C 8D 44 24 40 48 8D 54 24 58 E8";
+    constexpr const char* kAppendHtmlPattern = "40 53 48 83 EC 50 48 8B D9 49 83 F8 FF 75 ? 4D 0B C0 49 FF C0 42 80 3C 02 00 75 F6 0F B6 81 49 01 00 00 33 C9 48 89 4C 24 40 48 89 4C 24 38 48 89 4C 24 30 48 8B 4B 10 44 88 4C 24 28 4C 8B 8C 24 80 00 00 00 C0 E8 02 24 01 88 44 24 20 E8";
+    // The natives behind TgPawn.DrawNameText and TgPawn.DrawScaledString, which draw the names over players'
+    // heads on the canvas rather than in a movie.
+    constexpr const char* kDrawNameTextPattern = "48 8B C4 57 48 83 EC 70 48 C7 40 B8 FE FF FF FF 48 89 58 08 48 89 68 10 48 89 70 18 0F 29 70 E8 0F 29 78 D8 49 8B F9 0F 28 F2 0F 28 F9 48 8B F1 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 89 46 60 0F B6 84 24 AB 00 00 00";
+    constexpr const char* kDrawScaledStringPattern = "40 53 41 54 41 57 48 81 EC 30 01 00 00 41 8B 41 08 44 0F 29 B4 24 90 00 00 00 44 0F 29 BC 24 80 00 00 00 49 8B D9 4C 8B E1 44 0F 28 F2 44 0F 28 F9 85 C0";
+    // The length Scaleform takes for a null-terminated text.
+    constexpr std::size_t kWholeText = ~std::size_t{0};
+    // Names that change in place are found by this look, or by the sweep.
+    constexpr ULONGLONG kRescanIntervalMs = 1000;
+    // Objects the sweep looks at per frame; it goes round every object in a second or two.
+    constexpr std::size_t kSweepObjectsPerFrame = 2048;
+    constexpr std::size_t kShortestName = 2;
+    constexpr std::size_t kLongestName = 64;
+
+    using SetTextValue_t = bool (*)(void* textField, const char* text, bool html, bool notifyVariable);
+    using AppendText_t = void (*)(void* document, const char* text, std::size_t length);
+    using AppendHtml_t = void (*)(void* document, const char* text, std::size_t length, bool condenseWhite, void* images);
+    using DrawCanvasText_t = int (*)(void* canvas, float x, float y, const FString* text, void* font, std::uint32_t color, float scale);
+
+    SetTextValue_t g_setTextValue = nullptr;
+    AppendText_t g_appendText = nullptr;
+    AppendHtml_t g_appendHtml = nullptr;
+    DrawCanvasText_t g_drawNameText = nullptr;
+    DrawCanvasText_t g_drawScaledString = nullptr;
+
+    // Every name seen since streamer mode went on, with ASCII letters in lower case. A name stays hidden once
+    // seen, so a menu still showing someone who left keeps their stand-in. Written on the game thread, read by
+    // the text hooks.
+    struct NameTable {
+        // Names made only of word bytes, found by looking up whole words.
+        std::unordered_set<std::string> words;
+        // Names with spaces or punctuation, longest first, compared at each position.
+        std::vector<std::string> phrases;
+        std::array<bool, 256> phraseFirstBytes{};
+        std::string localName;
+    };
+    std::shared_mutex g_tableMutex;
+    NameTable g_table;
+
+    // Game thread only. A failed lookup, attach or detach is not tried again every frame.
+    DWORD g_gameThread = 0;
+    bool g_lookedUp = false;
+    bool g_installed = false;
+    bool g_attachFailed = false;
+    bool g_detachFailed = false;
+    std::uint64_t g_listSignature = 0;
+    ULONGLONG g_nextRescan = 0;
+    std::size_t g_sweepIndex = 0;
+
+    unsigned char Fold(const unsigned char byte) {
+        return byte >= 'A' && byte <= 'Z' ? static_cast<unsigned char>(byte + ('a' - 'A')) : byte;
+    }
+
+    // UTF-8 continuation and lead bytes count as letters, so a name never matches inside a longer word.
+    bool IsWordByte(const unsigned char byte) {
+        const unsigned char folded = Fold(byte);
+        return byte >= 0x80 || byte == '_' || (byte >= '0' && byte <= '9') || (folded >= 'a' && folded <= 'z');
+    }
+
+    bool IsWordByte(const char character) {
+        return IsWordByte(static_cast<unsigned char>(character));
+    }
+
+    // The length of the HTML tag or character reference at text[index], or 0 when there is none.
+    std::size_t MarkupLength(const std::string_view text, const std::size_t index) {
+        if (text[index] == '<') {
+            const std::size_t end = text.find('>', index);
+            return end == std::string_view::npos ? text.size() - index : end + 1 - index;
+        }
+        if (text[index] != '&') return 0;
+        constexpr std::size_t kLongestReference = 10;
+        for (std::size_t end = index + 1; end < text.size() && end <= index + kLongestReference; ++end) {
+            if (text[end] == ';') return end + 1 - index;
+            if (!IsWordByte(text[end]) && text[end] != '#') return 0;
+        }
+        return 0;
+    }
+
+    bool SameFolded(const std::string_view folded, const std::string_view text) {
+        return folded.size() == text.size() && std::equal(folded.begin(), folded.end(), text.begin(), [](const char wanted, const char actual) { return static_cast<unsigned char>(wanted) == Fold(static_cast<unsigned char>(actual)); });
+    }
+
+    // The phrase that starts at text[index] and stands apart from the words around it.
+    const std::string* PhraseAt(const std::string_view text, const std::size_t index) {
+        if (!g_table.phraseFirstBytes[Fold(static_cast<unsigned char>(text[index]))]) return nullptr;
+        for (const std::string& phrase : g_table.phrases) {
+            const std::size_t end = index + phrase.size();
+            if (end > text.size() || !SameFolded(phrase, text.substr(index, phrase.size()))) continue;
+            const bool apartBefore = index == 0 || !IsWordByte(text[index - 1]) || !IsWordByte(phrase.front());
+            const bool apartAfter = end == text.size() || !IsWordByte(text[end]) || !IsWordByte(phrase.back());
+            if (apartBefore && apartAfter) return &phrase;
+        }
+        return nullptr;
+    }
+
+    // Whether text holds a hidden name, outside any markup when it is HTML. If so, masked receives the text
+    // with each name replaced by its stand-in.
+    bool Mask(const std::string_view text, const bool html, std::string& masked) {
+        const std::shared_lock lock(g_tableMutex);
+        if (g_table.words.empty() && g_table.phrases.empty()) return false;
+
+        std::string word;
+        std::size_t copied = 0;
+        bool replaced = false;
+        const auto replace = [&](const std::size_t start, const std::string_view folded) {
+            masked.append(text.substr(copied, start - copied));
+            masked.append(folded == g_table.localName ? StreamerMode::LocalStandIn : StreamerMode::OtherStandIn);
+            copied = start + folded.size();
+            replaced = true;
+        };
+        for (std::size_t index = 0; index < text.size();) {
+            if (html) {
+                if (const std::size_t markup = MarkupLength(text, index)) {
+                    index += markup;
+                    continue;
+                }
+            }
+            if (const std::string* phrase = PhraseAt(text, index)) {
+                replace(index, *phrase);
+                index += phrase->size();
+                continue;
+            }
+            if (!IsWordByte(text[index])) {
+                ++index;
+                continue;
+            }
+            std::size_t end = index;
+            word.clear();
+            for (; end < text.size() && IsWordByte(text[end]); ++end)
+                word.push_back(static_cast<char>(Fold(static_cast<unsigned char>(text[end]))));
+            if (g_table.words.contains(word)) replace(index, word);
+            index = end;
+        }
+        if (!replaced) return false;
+        masked.append(text.substr(copied));
+        return true;
+    }
+
+    std::string Utf8(const wchar_t* wide, const int length) {
+        if (!wide || length <= 0) return {};
+        const int size = WideCharToMultiByte(CP_UTF8, 0, wide, length, nullptr, 0, nullptr, nullptr);
+        if (size <= 0) return {};
+        std::string utf8(static_cast<std::size_t>(size), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, wide, length, utf8.data(), size, nullptr, nullptr);
+        return utf8;
+    }
+
+    std::string FoldedName(const FString& text) {
+        const wchar_t* const wide = text.IsValid() ? text.c_str() : nullptr;
+        std::string name = wide ? Utf8(wide, static_cast<int>(wcsnlen(wide, kLongestName))) : std::string();
+        std::ranges::transform(name, name.begin(), [](const char character) { return static_cast<char>(Fold(static_cast<unsigned char>(character))); });
+        return name;
+    }
+
+    void Remember(const FString& text, const bool local = false) {
+        std::string name = FoldedName(text);
+        if (name.size() < kShortestName) return;
+        const bool phrase = !std::ranges::all_of(name, [](const char character) { return IsWordByte(character); });
+        {
+            const std::shared_lock lock(g_tableMutex);
+            const bool known = phrase ? std::ranges::find(g_table.phrases, name) != g_table.phrases.end() : g_table.words.contains(name);
+            if (known && (!local || g_table.localName == name)) return;
+        }
+        if (local) StreamerMode::SetLocalName(name);
+
+        const std::unique_lock lock(g_tableMutex);
+        if (local) g_table.localName = name;
+        if (!phrase) {
+            g_table.words.insert(std::move(name));
+            return;
+        }
+        if (std::ranges::find(g_table.phrases, name) != g_table.phrases.end()) return;
+        g_table.phraseFirstBytes[static_cast<unsigned char>(name.front())] = true;
+        const auto at = std::ranges::find_if(g_table.phrases, [&name](const std::string& other) { return other.size() < name.size(); });
+        g_table.phrases.insert(at, std::move(name));
+    }
+
+    // The lists the game fills before it shows their names: friends, party, searches and blocks; the lobby; the
+    // match's players; chat.
+    struct Lists {
+        const UUIDataSocial* social = nullptr;
+        const UUIData_Match* match = nullptr;
+        const UUIDataChatManager* chat = nullptr;
+        const AGameReplicationInfo* game = nullptr;
+        const ATgRepInfo_Player* local = nullptr;
+    };
+
+    Lists CurrentLists() {
+        Lists lists;
+        lists.game = GameContext::WorldInfo ? GameContext::WorldInfo->GRI : nullptr;
+        lists.local = GameContext::ReplicationInfo;
+        AHUD* const hud = GameContext::LocalHud;
+        if (!hud || !hud->IsA(ATgClientHUD::StaticClass())) return lists;
+        const UUIGameMoviePlayer* const movie = static_cast<ATgClientHUD*>(hud)->m_pMovie;
+        const UUIDataManager* const data = movie ? movie->m_UIDataManager : nullptr;
+        if (!data) return lists;
+        lists.social = data->m_Social;
+        lists.match = data->m_Match;
+        lists.chat = data->m_Chat;
+        return lists;
+    }
+
+    std::array<const TArray<UUIDataPlayer*>*, 9> SocialLists(const UUIDataSocial& social) {
+        return {&social.m_AllFriends, &social.m_CrossPlatformFriends, &social.m_PortalFriends, &social.m_Party, &social.m_Search, &social.m_ReferredPlayers, &social.m_Referrers, &social.m_CheckLeaguePlayers, &social.m_Blocks};
+    }
+
+    void Mix(std::uint64_t& signature, const std::uint64_t value) {
+        signature = (signature ^ value) * 1099511628211ull;
+    }
+
+    template<typename T>
+    void MixList(std::uint64_t& signature, const TArray<T*>& list) {
+        const std::size_t count = list.Num();
+        Mix(signature, count);
+        if (count) Mix(signature, reinterpret_cast<std::uintptr_t>(list[count - 1]));
+    }
+
+    // Changes when a list gains, loses or replaces someone, or a player in the lobby or match gets a name.
+    std::uint64_t ListSignature(const Lists& lists) {
+        std::uint64_t signature = 14695981039346656037ull;
+        Mix(signature, reinterpret_cast<std::uintptr_t>(lists.local ? lists.local->PlayerName.c_str() : nullptr));
+        if (lists.social) {
+            for (const auto* list : SocialLists(*lists.social))
+                MixList(signature, *list);
+        }
+        if (lists.match) {
+            for (std::size_t index = 0; index < lists.match->MatchMembers.Num(); ++index) {
+                const UUIData_MatchMember* const member = lists.match->MatchMembers[index];
+                Mix(signature, reinterpret_cast<std::uintptr_t>(member ? member->m_sName.c_str() : nullptr));
+            }
+        }
+        if (lists.game) {
+            for (std::size_t index = 0; index < lists.game->PRIArray.Num(); ++index) {
+                const APlayerReplicationInfo* const player = lists.game->PRIArray[index];
+                Mix(signature, reinterpret_cast<std::uintptr_t>(player ? player->PlayerName.c_str() : nullptr));
+            }
+        }
+        if (lists.chat) {
+            for (std::size_t index = 0; index < lists.chat->m_AllChatData.Num(); ++index)
+                MixList(signature, lists.chat->m_AllChatData[index].ChatData);
+        }
+        return signature;
+    }
+
+    void RememberPlayer(const UUIDataPlayer* player) {
+        if (player) Remember(player->m_sName, player->bIsSelf);
+    }
+
+    void RememberMember(const UUIData_MatchMember* member) {
+        if (member && member->m_dwBotId.A == 0) Remember(member->m_sName);
+    }
+
+    void RememberReplicated(const APlayerReplicationInfo* player) {
+        if (player && !player->bBot) Remember(player->PlayerName);
+    }
+
+    void RememberSender(const UTgChatData* message) {
+        if (message && message->m_dwSenderId.A != 0) Remember(message->m_sSender);
+    }
+
+    // Game thread only. Cheap while nothing changed, so the text hooks call it too: a name the game adds to a
+    // list is then hidden in the very text that first shows it.
+    void RefreshFromLists() {
+        const Lists lists = CurrentLists();
+        const std::uint64_t signature = ListSignature(lists);
+        const ULONGLONG now = GetTickCount64();
+        if (signature == g_listSignature && now < g_nextRescan) return;
+        g_listSignature = signature;
+        g_nextRescan = now + kRescanIntervalMs;
+
+        if (lists.local) Remember(lists.local->PlayerName, true);
+        if (lists.social) {
+            for (const auto* list : SocialLists(*lists.social)) {
+                for (std::size_t index = 0; index < list->Num(); ++index)
+                    RememberPlayer((*list)[index]);
+            }
+        }
+        if (lists.match) {
+            for (std::size_t index = 0; index < lists.match->MatchMembers.Num(); ++index)
+                RememberMember(lists.match->MatchMembers[index]);
+        }
+        if (lists.game) {
+            for (std::size_t index = 0; index < lists.game->PRIArray.Num(); ++index)
+                RememberReplicated(lists.game->PRIArray[index]);
+        }
+        if (lists.chat) {
+            for (std::size_t index = 0; index < lists.chat->m_AllChatData.Num(); ++index) {
+                const auto& messages = lists.chat->m_AllChatData[index].ChatData;
+                for (std::size_t message = 0; message < messages.Num(); ++message)
+                    RememberSender(messages[message]);
+            }
+        }
+    }
+
+    // Names the lists do not hold, such as leaderboards, other matches' players and custom game owners, are
+    // found by walking every object a slice at a time.
+    void SweepObjects() {
+        static const std::array<UClass*, 9> classes = {UUIDataPlayer::StaticClass(), UUIData_MatchMember::StaticClass(), ATgRepInfo_Player::StaticClass(), UTgChatData::StaticClass(), UUIData_PlayerMatchRecord::StaticClass(), UUIData_LeaderboardPlayer::StaticClass(), UUIData_SearchListEntry::StaticClass(), UUIData_LastDamageDone::StaticClass(), UUIData_CustomMatch::StaticClass()};
+        auto& objects = UObject::GetGlobalObjects();
+        const std::size_t count = objects.Num();
+        if (g_sweepIndex >= count) g_sweepIndex = 0;
+        const std::size_t end = (std::min)(count, g_sweepIndex + kSweepObjectsPerFrame);
+        for (; g_sweepIndex < end; ++g_sweepIndex) {
+            UObject* const object = objects.GetByIndex(g_sweepIndex);
+            if (!object) continue;
+            const UClass* const type = object->Class;
+            if (!type || std::ranges::find(classes, type) == classes.end()) continue;
+            if (type == classes[0])
+                RememberPlayer(static_cast<const UUIDataPlayer*>(object));
+            else if (type == classes[1])
+                RememberMember(static_cast<const UUIData_MatchMember*>(object));
+            else if (type == classes[2])
+                RememberReplicated(static_cast<const APlayerReplicationInfo*>(object));
+            else if (type == classes[3])
+                RememberSender(static_cast<const UTgChatData*>(object));
+            else if (type == classes[4]) {
+                const auto* const record = static_cast<const UUIData_PlayerMatchRecord*>(object);
+                if (record->nPlayerId != 0) Remember(record->sPlayer);
+            } else if (type == classes[5])
+                Remember(static_cast<const UUIData_LeaderboardPlayer*>(object)->sName);
+            else if (type == classes[6])
+                Remember(static_cast<const UUIData_SearchListEntry*>(object)->m_sPlayerName);
+            else if (type == classes[7]) {
+                const auto* const damage = static_cast<const UUIData_LastDamageDone*>(object);
+                if (damage->m_dwSourcePlayerId.A != 0) Remember(damage->m_sSourcePlayerName);
+            } else
+                Remember(static_cast<const UUIData_CustomMatch*>(object)->m_sOwner);
+        }
+    }
+
+    void RefreshOnGameThread() {
+        if (GetCurrentThreadId() == g_gameThread) RefreshFromLists();
+    }
+
+    std::string_view TextView(const char* text, const std::size_t length) {
+        return length == kWholeText ? std::string_view(text) : std::string_view(text, length);
+    }
+
+    bool HookedSetTextValue(void* textField, const char* text, const bool html, const bool notifyVariable) {
+        std::string masked;
+        if (text) {
+            RefreshOnGameThread();
+            if (Mask(text, html, masked)) return g_setTextValue(textField, masked.c_str(), html, notifyVariable);
+        }
+        return g_setTextValue(textField, text, html, notifyVariable);
+    }
+
+    void HookedAppendText(void* document, const char* text, const std::size_t length) {
+        std::string masked;
+        if (text) {
+            RefreshOnGameThread();
+            if (Mask(TextView(text, length), false, masked)) return g_appendText(document, masked.c_str(), masked.size());
+        }
+        g_appendText(document, text, length);
+    }
+
+    void HookedAppendHtml(void* document, const char* text, const std::size_t length, const bool condenseWhite, void* images) {
+        std::string masked;
+        if (text) {
+            RefreshOnGameThread();
+            if (Mask(TextView(text, length), true, masked)) return g_appendHtml(document, masked.c_str(), masked.size(), condenseWhite, images);
+        }
+        g_appendHtml(document, text, length, condenseWhite, images);
+    }
+
+    int DrawMaskedCanvasText(const DrawCanvasText_t draw, void* canvas, const float x, const float y, const FString* text, void* font, const std::uint32_t color, const float scale) {
+        const wchar_t* const wide = text && text->IsValid() ? text->c_str() : nullptr;
+        if (!wide || !*wide) return draw(canvas, x, y, text, font, color, scale);
+        RefreshOnGameThread();
+        std::string masked;
+        if (!Mask(Utf8(wide, static_cast<int>(wcslen(wide))), false, masked)) return draw(canvas, x, y, text, font, color, scale);
+        std::wstring maskedWide(masked.size(), L'\0');
+        maskedWide.resize(static_cast<std::size_t>(MultiByteToWideChar(CP_UTF8, 0, masked.data(), static_cast<int>(masked.size()), maskedWide.data(), static_cast<int>(maskedWide.size()))));
+        const FString shown(maskedWide.c_str());
+        return draw(canvas, x, y, &shown, font, color, scale);
+    }
+
+    int HookedDrawNameText(void* canvas, const float x, const float y, const FString* text, void* font, const std::uint32_t color, const float scale) {
+        return DrawMaskedCanvasText(g_drawNameText, canvas, x, y, text, font, color, scale);
+    }
+
+    int HookedDrawScaledString(void* canvas, const float x, const float y, const FString* text, void* font, const std::uint32_t color, const float scale) {
+        return DrawMaskedCanvasText(g_drawScaledString, canvas, x, y, text, font, color, scale);
+    }
+
+    template<typename Function>
+    void LookUp(Function& function, const char* pattern) {
+        function = reinterpret_cast<Function>(ModuleScanner::FindPattern(pattern, L"Paladins.exe"));
+    }
+
+    bool Install() {
+        if (!g_lookedUp) {
+            g_lookedUp = true;
+            LookUp(g_setTextValue, kSetTextValuePattern);
+            LookUp(g_appendText, kAppendTextPattern);
+            LookUp(g_appendHtml, kAppendHtmlPattern);
+            LookUp(g_drawNameText, kDrawNameTextPattern);
+            LookUp(g_drawScaledString, kDrawScaledStringPattern);
+            g_attachFailed = !g_setTextValue || !g_appendText || !g_appendHtml || !g_drawNameText || !g_drawScaledString;
+            if (g_attachFailed) DebugLog::Print("streamer mode: signatures not found: setTextValue=%p appendText=%p appendHtml=%p drawNameText=%p drawScaledString=%p", reinterpret_cast<void*>(g_setTextValue), reinterpret_cast<void*>(g_appendText), reinterpret_cast<void*>(g_appendHtml), reinterpret_cast<void*>(g_drawNameText), reinterpret_cast<void*>(g_drawScaledString));
+        }
+        if (g_attachFailed) return false;
+
+        DetourTransaction transaction("Streamer mode", DetourTransaction::Threads::All);
+        transaction.Attach(&g_setTextValue, HookedSetTextValue, "SetTextValue");
+        transaction.Attach(&g_appendText, HookedAppendText, "AppendText");
+        transaction.Attach(&g_appendHtml, HookedAppendHtml, "AppendHtml");
+        transaction.Attach(&g_drawNameText, HookedDrawNameText, "DrawNameText");
+        transaction.Attach(&g_drawScaledString, HookedDrawScaledString, "DrawScaledString");
+        g_installed = transaction.Commit();
+        g_attachFailed = !g_installed;
+        return g_installed;
+    }
+
+    void Remove() {
+        // With an empty table the hooks pass every text through, even if they cannot be removed.
+        {
+            const std::unique_lock lock(g_tableMutex);
+            g_table = {};
+        }
+        g_listSignature = 0;
+        g_nextRescan = 0;
+        g_sweepIndex = 0;
+        if (g_detachFailed) return;
+
+        DetourTransaction transaction("Streamer mode", DetourTransaction::Threads::All);
+        transaction.Detach(&g_setTextValue, HookedSetTextValue, "SetTextValue");
+        transaction.Detach(&g_appendText, HookedAppendText, "AppendText");
+        transaction.Detach(&g_appendHtml, HookedAppendHtml, "AppendHtml");
+        transaction.Detach(&g_drawNameText, HookedDrawNameText, "DrawNameText");
+        transaction.Detach(&g_drawScaledString, HookedDrawScaledString, "DrawScaledString");
+        g_installed = !transaction.Commit();
+        g_detachFailed = g_installed;
+    }
+} // namespace
+
+namespace StreamerModeHook {
+    void Update(const bool enabled) {
+        if (!enabled) {
+            if (g_installed) Remove();
+            return;
+        }
+        g_gameThread = GetCurrentThreadId();
+        if (!g_installed && !Install()) return;
+        RefreshFromLists();
+        SweepObjects();
+    }
+} // namespace StreamerModeHook

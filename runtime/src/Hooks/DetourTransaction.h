@@ -29,6 +29,12 @@ public:
         AttachPointer(reinterpret_cast<void**>(original), reinterpret_cast<void*>(detour), hook);
     }
 
+    // *original holds the trampoline and receives the target back on commit.
+    template<typename Original, typename Detour>
+    void Detach(Original* original, Detour detour, const char* hook = nullptr) {
+        DetachPointer(reinterpret_cast<void**>(original), reinterpret_cast<void*>(detour), hook);
+    }
+
     // Returns whether every queued change was applied.
     bool Commit();
     // The first Detours error, or NO_ERROR.
@@ -38,6 +44,7 @@ public:
 
 private:
     void AttachPointer(void** original, void* detour, const char* hook);
+    void DetachPointer(void** original, void* detour, const char* hook);
     void Fail(const char* step, LONG error, const char* hook = nullptr);
     void UnlockHeap();
 

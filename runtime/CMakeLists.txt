@@ -215,6 +215,7 @@ endif()
 
 set(WOLPER_RUNTIME_COMMON_SOURCES
     "${WOLPER_RUNTIME_ROOT}/src/State/OverlayState.cpp"
+    "${WOLPER_RUNTIME_ROOT}/src/State/StreamerMode.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Platform/DebugLog.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Platform/ProcessThreads.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Platform/ReadableMemory.cpp"
@@ -231,6 +232,7 @@ set(WOLPER_RUNTIME_COMMON_SOURCES
     "${WOLPER_RUNTIME_ROOT}/src/Hooks/DetourTransaction.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Hooks/DirectInputBatchHook.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Hooks/MessagePumpHook.cpp"
+    "${WOLPER_RUNTIME_ROOT}/src/Hooks/StreamerModeHook.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Hooks/WindowHookHelpers.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Hooks/ProcessEventHook.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Hooks/WindowProcHook.cpp"

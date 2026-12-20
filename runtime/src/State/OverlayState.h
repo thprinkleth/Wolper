@@ -21,6 +21,7 @@ struct OverlayState {
     // Panels over the game are rebuilt 120 times a second instead of
     // every frame while the menu is closed.
     bool uiFewerRedraws = false;
+    bool streamerMode = false;
     bool firstLoadNoticeShown = false;
     // Product tab ids in the order the player arranged the dock, including
     // products that are not loaded. Each id appears once; unlisted tabs

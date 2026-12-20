@@ -214,6 +214,7 @@ namespace {
             applied |= ReadValue(root.at("features"), "uiSoundVolume", overlayState.uiSoundVolume);
             applied |= ReadValue(root.at("features"), "uiSoundPitch", overlayState.uiSoundPitch);
             applied |= ReadValue(root.at("features"), "uiFewerRedraws", overlayState.uiFewerRedraws);
+            applied |= ReadValue(root.at("features"), "streamerMode", overlayState.streamerMode);
             applied |= ReadValue(root.at("features"), "firstLoadNoticeShown", overlayState.firstLoadNoticeShown);
             applied |= ReadValue(root.at("features"), "dockOrder", overlayState.dockOrder);
         }
@@ -411,7 +412,8 @@ namespace {
         json root = json::object();
         root["schemaVersion"] = kSettingsSchemaVersion;
         root["features"] = {
-            {"uiAccent", overlayState.uiAccent}, {"uiScale", overlayState.uiScale}, {"uiSounds", overlayState.uiSounds}, {"uiSoundVolume", overlayState.uiSoundVolume}, {"uiSoundPitch", overlayState.uiSoundPitch}, {"uiFewerRedraws", overlayState.uiFewerRedraws}, {"firstLoadNoticeShown", overlayState.firstLoadNoticeShown}, {"dockOrder", overlayState.dockOrder},
+            {"uiAccent", overlayState.uiAccent},   {"uiScale", overlayState.uiScale}, {"uiSounds", overlayState.uiSounds}, {"uiSoundVolume", overlayState.uiSoundVolume}, {"uiSoundPitch", overlayState.uiSoundPitch}, {"uiFewerRedraws", overlayState.uiFewerRedraws}, {"streamerMode", overlayState.streamerMode}, {"firstLoadNoticeShown", overlayState.firstLoadNoticeShown},
+            {"dockOrder", overlayState.dockOrder},
         };
         root["keybinds"] = {{"menuToggle", overlayKeybinds.menuToggle}};
         return root;
@@ -609,6 +611,7 @@ void InitializeSettings(const bool ownsOverlayRuntime) {
     overlayState.uiSoundVolume = 35.0f;
     overlayState.uiSoundPitch = 100.0f;
     overlayState.uiFewerRedraws = false;
+    overlayState.streamerMode = false;
     overlayState.firstLoadNoticeShown = false;
     overlayState.dockOrder.clear();
 
