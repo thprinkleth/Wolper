@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <numbers>
 #include <string>
 #include <unordered_map>
 
@@ -1641,6 +1642,24 @@ namespace UiWidgets {
                     draw->AddRect(ImVec2(left, top), ImVec2(right, bottom), glyph, 2.0f, 0, 1.6f);
                     draw->AddLine(ImVec2(center.x - extent * 0.22f, top - extent * 0.08f), ImVec2(center.x + extent * 0.22f, top - extent * 0.08f), glyph, 1.6f);
                     draw->AddLine(ImVec2(center.x - extent * 0.07f, top - extent * 0.15f), ImVec2(center.x + extent * 0.07f, top - extent * 0.15f), glyph, 1.6f);
+                    break;
+                }
+                case Icon::Undo:
+                case Icon::Redo: {
+                    // An arrow that turns back on itself: left for undo, right for redo.
+                    constexpr float quarterTurn = std::numbers::pi_v<float> * 0.5f;
+                    const float forward = icon == Icon::Redo ? 1.0f : -1.0f;
+                    const float bend = extent * 0.11f;
+                    const float head = extent * 0.1f;
+                    const ImVec2 tip(center.x + forward * extent * 0.2f, center.y - extent * 0.08f);
+                    draw->PathLineTo(tip);
+                    draw->PathArcTo(ImVec2(center.x - forward * extent * 0.08f, tip.y + bend), bend, -quarterTurn, -quarterTurn - forward * quarterTurn * 2.0f);
+                    draw->PathLineTo(ImVec2(center.x + forward * extent * 0.06f, tip.y + bend * 2.0f));
+                    draw->PathStroke(glyph, 0, 1.7f);
+                    draw->PathLineTo(ImVec2(tip.x - forward * head, tip.y - head));
+                    draw->PathLineTo(tip);
+                    draw->PathLineTo(ImVec2(tip.x - forward * head, tip.y + head));
+                    draw->PathStroke(glyph, 0, 1.7f);
                     break;
                 }
                 case Icon::Close:

@@ -30,6 +30,8 @@ namespace UiWidgets {
         Edit,
         Delete,
         Close,
+        Undo,
+        Redo,
     };
 
     enum class HotkeyKind {
