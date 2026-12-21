@@ -165,6 +165,10 @@ controls.
   about the pointer, so the knob or segment under it stays there, and once
   let go a menu that sticks out past the screen slides back onto it.
 - Never animate a size or position that pushes other content; reveals fade.
+  A list row that opens in place onto its details is the one exception: it
+  grows on an ease that leaves at once and lands softly without overshoot,
+  its own bars and icons morph into the details (each piece shows only once
+  clear of the row, so nothing doubles), and the rows below glide along.
   Only live states (a keybind waiting for input, recording, loading, signing
   in) may pulse; settled states stay still.
 - Respect Windows' "Show animations" setting through `ReduceMotion`: use
