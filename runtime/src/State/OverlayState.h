@@ -18,9 +18,6 @@ struct OverlayState {
     float uiSoundVolume = 35.0f;
     float uiSoundPitch = 100.0f;
     float uiScale = 1.0f;
-    // Panels over the game are rebuilt 120 times a second instead of
-    // every frame while the menu is closed.
-    bool uiFewerRedraws = false;
     bool streamerMode = false;
     bool streamerHideLocal = true;
     bool streamerHideOthers = true;

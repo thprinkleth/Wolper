@@ -213,7 +213,6 @@ namespace {
             applied |= ReadValue(root.at("features"), "uiSounds", overlayState.uiSounds);
             applied |= ReadValue(root.at("features"), "uiSoundVolume", overlayState.uiSoundVolume);
             applied |= ReadValue(root.at("features"), "uiSoundPitch", overlayState.uiSoundPitch);
-            applied |= ReadValue(root.at("features"), "uiFewerRedraws", overlayState.uiFewerRedraws);
             applied |= ReadValue(root.at("features"), "streamerMode", overlayState.streamerMode);
             applied |= ReadValue(root.at("features"), "streamerHideLocal", overlayState.streamerHideLocal);
             applied |= ReadValue(root.at("features"), "streamerHideOthers", overlayState.streamerHideOthers);
@@ -401,7 +400,7 @@ namespace {
         features["uiSounds"] = overlayState.uiSounds;
         features["uiSoundVolume"] = overlayState.uiSoundVolume;
         features["uiSoundPitch"] = overlayState.uiSoundPitch;
-        features["uiFewerRedraws"] = overlayState.uiFewerRedraws;
+        features.erase("uiFewerRedraws");
         binds["menuToggle"] = overlayKeybinds.menuToggle;
 
         for (const Settings::ProductProvider& provider : ProductProviders()) {
@@ -421,7 +420,6 @@ namespace {
             {"uiSounds", overlayState.uiSounds},
             {"uiSoundVolume", overlayState.uiSoundVolume},
             {"uiSoundPitch", overlayState.uiSoundPitch},
-            {"uiFewerRedraws", overlayState.uiFewerRedraws},
             {"streamerMode", overlayState.streamerMode},
             {"streamerHideLocal", overlayState.streamerHideLocal},
             {"streamerHideOthers", overlayState.streamerHideOthers},
@@ -625,7 +623,6 @@ void InitializeSettings(const bool ownsOverlayRuntime) {
     overlayState.uiSounds = true;
     overlayState.uiSoundVolume = 35.0f;
     overlayState.uiSoundPitch = 100.0f;
-    overlayState.uiFewerRedraws = false;
     overlayState.streamerMode = false;
     overlayState.streamerHideLocal = true;
     overlayState.streamerHideOthers = true;

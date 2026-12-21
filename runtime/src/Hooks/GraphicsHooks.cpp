@@ -24,15 +24,14 @@ namespace {
     using Microsoft::WRL::ComPtr;
     using namespace HookRuntime;
 
-    // With fewer redraws, the frame built last time is drawn again until
-    // the interval has passed, while the menu is closed. Presentation
-    // thread.
+    // While the menu is closed, the frame built last time is drawn again
+    // until the interval has passed. Presentation thread.
     constexpr std::chrono::microseconds kOverlayRedrawInterval{1000000 / 120};
     bool g_overlayFrameCached = false;
     std::chrono::steady_clock::time_point g_nextOverlayRebuild{};
 
     bool ReuseOverlayFrame() {
-        if (!g_overlayFrameCached || !overlayState.uiFewerRedraws || overlayState.menuOpen.load(std::memory_order_acquire)) return false;
+        if (!g_overlayFrameCached || overlayState.menuOpen.load(std::memory_order_acquire)) return false;
         return std::chrono::steady_clock::now() < g_nextOverlayRebuild;
     }
 

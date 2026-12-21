@@ -470,10 +470,6 @@ namespace OverlayMenuSections {
     }
 
     void RenderInterfaceScale() {
-        // The size follows the slider as it moves; the menu zooms about the
-        // pointer, so the knob stays under it.
-        UiWidgets::SliderRow("uiScale", "Size", &overlayState.uiScale, UiScale::kMinimum, UiScale::kMaximum, "%.2fx");
-
         struct ScalePreset {
             const char* label;
             float value;
@@ -482,14 +478,27 @@ namespace OverlayMenuSections {
             {"75%", 0.75f}, {"100%", 1.00f}, {"125%", 1.25f}, {"150%", 1.50f}, {"175%", 1.75f},
         };
         constexpr int presetCount = IM_ARRAYSIZE(presets);
-        const char* labels[presetCount];
-        int matched = -1;
+        constexpr int custom = presetCount;
+        // Custom stays chosen while its slider is used, even on a preset's value.
+        static bool customChosen = false;
+
+        const char* labels[presetCount + 1];
+        int chosen = custom;
         for (int index = 0; index < presetCount; ++index) {
             labels[index] = presets[index].label;
-            if (std::fabs(UiScale::Clamp(overlayState.uiScale) - presets[index].value) < 0.005f) matched = index;
+            if (!customChosen && std::fabs(UiScale::Clamp(overlayState.uiScale) - presets[index].value) < 0.005f) chosen = index;
         }
-        if (UiWidgets::SegmentedRow("uiScalePresets", "Common sizes", labels, presetCount, &matched) && matched >= 0) {
-            overlayState.uiScale = UiScale::Clamp(presets[matched].value);
+        labels[custom] = "Custom";
+        if (UiWidgets::SegmentedRow("uiScalePresets", "Size", labels, presetCount + 1, &chosen)) {
+            customChosen = chosen == custom;
+            if (!customChosen) overlayState.uiScale = UiScale::Clamp(presets[chosen].value);
+        }
+
+        // The size follows the slider as it moves; the menu zooms about the
+        // pointer, so the knob stays under it.
+        if (BeginReveal("uiScaleCustom", chosen == custom)) {
+            UiWidgets::SliderRow("uiScale", "Custom size", &overlayState.uiScale, UiScale::kMinimum, UiScale::kMaximum, "%.2fx");
+            EndReveal();
         }
     }
 
@@ -581,7 +590,7 @@ namespace OverlayMenuSections {
     } // namespace
 
     void RenderAppearanceSection() {
-        UiWidgets::PageHeader("Appearance", "Colour, size, sounds, drawing, and streaming.");
+        UiWidgets::PageHeader("Appearance", "Colour, size, sounds, and streaming.");
 
         UiWidgets::BeginSection("Colour");
         AccentSwatches();
@@ -598,10 +607,6 @@ namespace OverlayMenuSections {
             UiWidgets::SliderRow("uiSoundPitch", "Pitch", &overlayState.uiSoundPitch, 60.0f, 140.0f, "%.0f%%");
             EndReveal();
         }
-        UiWidgets::EndSection();
-
-        UiWidgets::BeginSection("Drawing");
-        UiWidgets::SwitchRow("Fewer redraws", &overlayState.uiFewerRedraws, "Panels over the game are rebuilt 120 times a second instead of every frame while the menu is closed. Saves graphics time at very high frame rates.");
         UiWidgets::EndSection();
 
         UiWidgets::BeginSection("Streaming");
