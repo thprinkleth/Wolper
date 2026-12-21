@@ -191,6 +191,30 @@ namespace {
         ImGui::SetNextWindowSize(ImVec2(std::round(g_zoom.rect[2]), std::round(g_zoom.rect[3])));
     }
 
+    // The place saved in imgui.ini can lie off a smaller screen than the one
+    // it was saved on, and ImGui keeps only a sliver of a window on screen, so
+    // the menu opens wholly on screen. Call before its Begin.
+    void KeepMenuOnScreen(const ImVec2& display) {
+        if (display.x <= 32.0f || display.y <= 32.0f) return;
+        ImVec2 position;
+        ImVec2 size;
+        if (const ImGuiWindow* window = ImGui::FindWindowByName(BuildConfig::MenuWindowId)) {
+            position = window->Pos;
+            size = window->SizeFull;
+        } else if (const ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(ImHashStr(BuildConfig::MenuWindowId))) {
+            position = ImVec2(settings->Pos.x, settings->Pos.y);
+            size = ImVec2(settings->Size.x, settings->Size.y);
+        } else {
+            return;
+        }
+        if (size.x <= 0.0f || size.y <= 0.0f) return;
+        const ImVec2 fitted((std::min)(size.x, display.x - 32.0f), (std::min)(size.y, display.y - 32.0f));
+        const ImVec2 placed(std::clamp(position.x, 0.0f, display.x - fitted.x), std::clamp(position.y, 0.0f, display.y - fitted.y));
+        if (fitted.x == size.x && fitted.y == size.y && placed.x == position.x && placed.y == position.y) return;
+        ImGui::SetNextWindowPos(placed);
+        ImGui::SetNextWindowSize(fitted);
+    }
+
     // The Wolper mark and name at the left of the toolbar.
     void DrawBrand(ImDrawList* drawList, const ImVec2& windowPos, const float alpha) {
         float textX = windowPos.x + 22.0f;
@@ -380,6 +404,7 @@ namespace {
 
         int& section = g_activeMenuSection;
         bool open = overlayState.menuOpen.load(std::memory_order_acquire);
+        const bool opening = open && g_menuPresence == 0.0f;
         g_menuPresence += ((open ? 1.0f : 0.0f) - g_menuPresence) * UiColor::Clamp01(FrameDelta() * 18.0f);
         if (g_menuPresence > 0.995f) g_menuPresence = 1.0f;
         if (!open) {
@@ -403,6 +428,7 @@ namespace {
         ImGui::SetNextWindowSize(DefaultMenuSize(displaySize), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSizeConstraints(minimumSize, ImVec2(10000.0f, 10000.0f));
         ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+        if (opening) KeepMenuOnScreen(displaySize);
         ApplyZoomGlide();
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
