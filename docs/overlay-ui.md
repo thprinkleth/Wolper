@@ -63,9 +63,10 @@ controls.
   views; a view chosen there keeps the page scrolled just below its header,
   so the menu stays in reach.
 - Settings live in sections (`BeginSection` / `EndSection`): rounded lists of
-  rows separated by hairlines. A section title sits above the list in
-  sentence case, with an optional "?" for a note about the whole list. A
-  footer below the list is only for a note every player must see.
+  rows separated by hairlines. A section title is the first line inside the
+  list, in sentence case, with an optional "?" for a note about the whole
+  list; nothing that belongs to a list or card sits loose above it. A footer
+  below the list is only for a note every player must see.
 - A row is a label, an optional "?" after it, and one control on the right
   (`SwitchRow`, `SliderRow`, `SegmentedRow`, `KeybindRow`, `ColorRow`,
   `ButtonRow`, `ValueRow`, `ActionRow`, or `BeginRow` / `EndRow` for a custom
@@ -103,9 +104,15 @@ controls.
   answered and never opens again.
 - Pages with many sections use `BeginColumns` so wide windows show two
   columns and narrow ones stack them. The page keeps a readable width on very
-  wide windows. A preview that belongs to the whole page, such as the
-  crosshair preview, stays in view beside the settings while the page
+  wide windows. A surface that belongs to the whole page, such as the
+  crosshair's canvas, stays in view beside the settings while the page
   scrolls instead of the settings scrolling in a box of their own.
+- A page with keys or mouse actions of its own shows each where it acts, not
+  in a tooltip: a keycap at the end of the action's row, and the mouse's
+  buttons under the surface they work on, lit while held. The page takes its
+  keys from the window's messages (`handleWndProc`) while it has the keyboard,
+  so the game does not act on them too, and leaves letters alone: they are the
+  game's abilities.
 - Every scrolling area ends with `ScrollAffordance`: a slim bar on its right
   edge, always shown while there is more to see and draggable, and fades
   where content continues past the edge.

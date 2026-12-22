@@ -68,9 +68,9 @@ namespace UiWidgets {
     bool TakeToolbarTitle();
 
     // A section is a rounded list. Rows inside it are separated by hairlines;
-    // the optional title sits above the list, with an optional "?" that shows
-    // `info`, and the optional footer, for a note every player needs, below
-    // it. Titles are sentence case.
+    // the optional title is the list's first line, with an optional "?" that
+    // shows `info`, and the optional footer, for a note every player needs,
+    // sits below the list. Titles are sentence case.
     void BeginSection(const char* title = nullptr, const char* info = nullptr);
     void EndSection(const char* footer = nullptr);
     // Free-form content inside a section, such as a picker or a preview, with
@@ -129,6 +129,8 @@ namespace UiWidgets {
     // buttons up against the right edge.
     float ButtonWidth(const char* label, ButtonKind kind = ButtonKind::Secondary);
     bool IconButton(const char* strId, Icon icon, const char* tooltip = nullptr, ButtonKind kind = ButtonKind::Secondary);
+    // An icon button's glyph alone, as large as in a button `size` wide.
+    void DrawIcon(ImDrawList* draw, Icon icon, const ImVec2& center, float size, ImU32 color);
     // An icon button for an action that can't be undone, in place of asking: it fires once held for `seconds`,
     // filling with the danger colour from its foot as it is held and emptying again if let go early.
     bool HoldButton(const char* strId, Icon icon, float seconds, const char* tooltip = nullptr);

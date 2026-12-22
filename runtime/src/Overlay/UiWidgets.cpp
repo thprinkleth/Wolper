@@ -545,16 +545,16 @@ namespace {
         return counter.count++;
     }
 
-    void GroupTitle(const char* text, const float inset, const char* info = nullptr) {
+    void GroupTitle(const char* text, const float above, const char* info = nullptr) {
         const float size = SmallSize();
-        ImGui::Dummy(ImVec2(0.0f, std::round(FontSize() * 0.7f)));
+        ImGui::Dummy(ImVec2(0.0f, above));
         const ImVec2 position = Floor(ImGui::GetCursorScreenPos());
         ImFont* font = OverlayMenuTheme::StrongFont();
         const float width = TextWidth(font, size, text);
-        ImGui::GetWindowDrawList()->AddText(font, size, ImVec2(position.x + inset, position.y), Col(Palette::TextMuted), text);
-        ImGui::Dummy(ImVec2(inset + width, size));
+        ImGui::GetWindowDrawList()->AddText(font, size, position, Col(Palette::TextMuted), text);
+        ImGui::Dummy(ImVec2(width, size));
         if (!info || !*info) return;
-        InfoBubble(ImGui::GetID(text), info, ImVec2(std::floor(position.x + inset + width + InfoGap() + InfoDiameter() * 0.5f), std::floor(position.y + size * 0.5f) + 0.5f));
+        InfoBubble(ImGui::GetID(text), info, ImVec2(std::floor(position.x + width + InfoGap() + InfoDiameter() * 0.5f), std::floor(position.y + size * 0.5f) + 0.5f));
     }
 
     // ---- Controls ------------------------------------------------------
@@ -1256,7 +1256,7 @@ namespace UiWidgets {
     void BeginSection(const char* title, const char* info) {
         const bool titled = title && *title;
         if (titled) {
-            GroupTitle(title, Metrics::CardPadding, info);
+            ImGui::Dummy(ImVec2(0.0f, std::round(FontSize() * 0.4f)));
             ImGui::PushID(title);
         } else {
             ImGui::PushID(NextUntitledSection());
@@ -1275,6 +1275,7 @@ namespace UiWidgets {
         if (g_sectionDepth < kMaxSections) g_sections[g_sectionDepth] = {window, 0, false, column, 0.0f, column.stacked, false, column.stackedWidth};
         ++g_sectionDepth;
         g_sectionTitle = titled ? title : nullptr;
+        if (titled) GroupTitle(title, RowPadding() + 3.0f, info);
     }
 
     void EndSection(const char* footer) {
@@ -1320,7 +1321,7 @@ namespace UiWidgets {
 
     void SectionHeader(const char* text, const char* info) {
         if (!text || !*text) return;
-        GroupTitle(text, 0.0f, info);
+        GroupTitle(text, std::round(FontSize() * 0.7f), info);
     }
 
     void SubHeader(const char* text) {
@@ -1673,6 +1674,11 @@ namespace UiWidgets {
         }
 
     } // namespace
+
+    void DrawIcon(ImDrawList* draw, const Icon icon, const ImVec2& center, const float size, const ImU32 color) {
+        const ImVec2 half(size * 0.5f, size * 0.5f);
+        DrawIconGlyph(draw, icon, center - half, center + half, color);
+    }
 
     bool IconButton(const char* strId, const Icon icon, const char* tooltip, const ButtonKind kind) {
         if (!strId) return false;
