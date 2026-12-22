@@ -21,9 +21,9 @@ controls.
   from its `renderTab`. The menu then glides to a window of the screen's shape
   (1600 by 900, or the size the player gave it) while that tab shows, and back
   when it is left, and the zoom button fills the screen. Such a page has one row
-  of views under no `PageHeader`, fits above the dock without the page
-  scrolling, and lets only a long list scroll inside its own card. Use it for
-  pages of many figures read side by side, not for settings.
+  of views and no `PageHeader`. Use it for pages of many figures read side by
+  side, which fit above the dock and let only a long list scroll, and for
+  settings laid out as rings, which show as many settings at once as fit.
 - The menu shows that it can be resized: a zoom button beside the close
   button glides it to the screen's height and back (double-clicking the
   empty toolbar does the same), and the bottom-right corner carries a
@@ -62,11 +62,13 @@ controls.
   names the chosen view ("Performance · Boost") and opens a menu of the
   views; a view chosen there keeps the page scrolled just below its header,
   so the menu stays in reach.
-- Settings live in sections (`BeginSection` / `EndSection`): rounded lists of
-  rows separated by hairlines. A section title is the first line inside the
-  list, in sentence case, with an optional "?" for a note about the whole
-  list; nothing that belongs to a list or card sits loose above it. A footer
-  below the list is only for a note every player must see.
+- Settings are laid out either as rings, described under Rings, or in lists. A
+  page uses one of the two throughout.
+- Settings in lists live in sections (`BeginSection` / `EndSection`): rounded
+  lists of rows separated by hairlines. A section title is the first line
+  inside the list, in sentence case, with an optional "?" for a note about the
+  whole list; nothing that belongs to a list or card sits loose above it. A
+  footer below the list is only for a note every player must see.
 - A row is a label, an optional "?" after it, and one control on the right
   (`SwitchRow`, `SliderRow`, `SegmentedRow`, `KeybindRow`, `ColorRow`,
   `ButtonRow`, `ValueRow`, `ActionRow`, or `BeginRow` / `EndRow` for a custom
@@ -98,10 +100,11 @@ controls.
   Cancel and, for feature keys, Remove key; Escape cancels.
 - A product can ask how a new player wants it set up the first time its page
   shows, with `SetupSheet` after the page is drawn: a few rows of
-  `ChoiceCard`s over the menu, blurred behind it, that apply as they are
-  picked, and one Done. Only what the player had before stays a choice next
-  to the presets, so nothing they set up is lost; it saves that the sheet was
-  answered and never opens again.
+  `ChoiceCard`s, or `DialOption`s where the page is made of rings, over the
+  menu, blurred behind it, that apply as they are picked, and one Done. Only
+  what the player had before stays a choice next to the presets, so nothing
+  they set up is lost; it saves that the sheet was answered and never opens
+  again.
 - Pages with many sections use `BeginColumns` so wide windows show two
   columns and narrow ones stack them. The page keeps a readable width on very
   wide windows. A surface that belongs to the whole page, such as the
@@ -116,6 +119,46 @@ controls.
 - Every scrolling area ends with `ScrollAffordance`: a slim bar on its right
   edge, always shown while there is more to see and draggable, and fades
   where content continues past the edge.
+
+## Rings
+
+A ring page has no lists, cards, or boxes: its settings stand on the page in
+columns, and space and titles group them.
+
+- A ring means one of two things: something the player sets, or a whole split
+  into its parts. Figures are numbers, time is lines or bars, pictures stay
+  square, and keys stay keycaps. A page has at most one split ring.
+- The ring shows the kind of setting. A switch is a disc, filled while on. A
+  choice is a ring cut into as many parts as there are options, the chosen one
+  lit. An amount is an arc with a gap at the bottom, filled as far as the
+  value.
+- The few settings that decide the most are dials at the top of the page
+  (`DialSwitch`, `DialChoice`, `DialAmount`, `DialButton`, or `DialOption` for
+  one of a few presets), each with its value or an icon inside and its name
+  under it. Keep them to about six.
+- Everything else is a small ring with its name beside it and its value after
+  the name in the accent (`RingSwitch`, `RingChoice`, `RingAmount`, and
+  `RingButton` for a picker of its own), under a group title from `BeginRings`.
+  Lay the groups out in as many columns as the width takes, so a wide window
+  shows every setting without scrolling. Names are a few words, since they are
+  what the player scans.
+- The help shows on hover anywhere on the ring or its name, with no "?". Only
+  a group's title carries one, for a note about the whole group. What a
+  setting is doing right now (`RingStatus`) stands under the help; a warning or
+  work in progress also marks the name, so it is seen without hovering.
+- A click flips a switch. A choice opens its options around the ring, and a
+  small amount opens as a large dial, both over the dimmed menu; a dial on the
+  page turns in place. Escape or a click beside it closes them.
+- Dependent settings stand under the one they depend on, in by `RingIndent`,
+  greyed out while it is off.
+- `ViewHeader` names the page with its views as words beside the title, and
+  `RingWords` is a choice of one from a few words in a row, such as what a
+  chart shows. Search finds rings, dials, and views by themselves, as it does
+  rows.
+- A split ring (`DrawRingShares`) has its total in the middle and its parts
+  named beside or under it with their shares. Hovering a part or its name
+  lights both and puts that part's numbers in the middle. The largest part
+  takes the accent and the others greys.
 
 ## Look
 

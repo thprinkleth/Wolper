@@ -1143,6 +1143,29 @@ namespace UiWidgets {
             return changed;
         }
 
+        // A view chosen in the header opens at the top of the page. One
+        // chosen in the toolbar opens just below the header, so the menu
+        // stays in the toolbar. A new view can take a few frames to reach
+        // its full height, so the page holds that scroll's height
+        // meanwhile instead of letting it snap back to the top. Call it
+        // right after the header.
+        void ScrollToView(const bool chosenInHeader, const bool chosenInToolbar) {
+            ImGuiWindow* page = ImGui::GetCurrentWindow();
+            const ImGuiID heldScrollKey = ImHashStr("##heldScroll", 0, page->ID);
+            const ImGuiID heldUntilKey = ImHashStr("##heldUntil", 0, page->ID);
+            if (chosenInHeader) ImGui::SetScrollY(0.0f);
+            if (chosenInToolbar) {
+                const float scroll = ImGui::GetCursorPosY() - page->WindowPadding.y;
+                ImGui::SetScrollY(scroll);
+                page->StateStorage.SetFloat(heldScrollKey, scroll);
+                page->StateStorage.SetInt(heldUntilKey, ImGui::GetFrameCount() + 10);
+            }
+            if (ImGui::GetFrameCount() < page->StateStorage.GetInt(heldUntilKey)) {
+                const float held = page->DC.CursorStartPos.y + page->StateStorage.GetFloat(heldScrollKey) + page->Size.y;
+                page->DC.CursorMaxPos.y = (std::max)(page->DC.CursorMaxPos.y, held);
+            }
+        }
+
         bool DrawPageHeader(const char* title, const char* subtitle, bool* enabled, const char* enabledHelp, const bool canToggle, const HeaderViews& views) {
             if (!title) return false;
             const bool searchedView = FollowSearchViews(views.labels, views.count, views.selected);
@@ -1195,25 +1218,7 @@ namespace UiWidgets {
             }
             ImGui::Dummy(ImVec2(0.0f, 4.0f));
 
-            // A view chosen in the header opens at the top of the page. One
-            // chosen in the toolbar opens just below the header, so the menu
-            // stays in the toolbar. A new view can take a few frames to reach
-            // its full height, so the page holds that scroll's height
-            // meanwhile instead of letting it snap back to the top.
-            ImGuiWindow* page = ImGui::GetCurrentWindow();
-            const ImGuiID heldScrollKey = ImHashStr("##heldScroll", 0, page->ID);
-            const ImGuiID heldUntilKey = ImHashStr("##heldUntil", 0, page->ID);
-            if (headerViewChanged) ImGui::SetScrollY(0.0f);
-            if (toolbarViewChanged) {
-                const float scroll = ImGui::GetCursorPosY() - page->WindowPadding.y;
-                ImGui::SetScrollY(scroll);
-                page->StateStorage.SetFloat(heldScrollKey, scroll);
-                page->StateStorage.SetInt(heldUntilKey, ImGui::GetFrameCount() + 10);
-            }
-            if (ImGui::GetFrameCount() < page->StateStorage.GetInt(heldUntilKey)) {
-                const float held = page->DC.CursorStartPos.y + page->StateStorage.GetFloat(heldScrollKey) + page->Size.y;
-                page->DC.CursorMaxPos.y = (std::max)(page->DC.CursorMaxPos.y, held);
-            }
+            ScrollToView(headerViewChanged, toolbarViewChanged);
             return changed || headerViewChanged || toolbarViewChanged || searchedView;
         }
     } // namespace
@@ -1240,6 +1245,53 @@ namespace UiWidgets {
     bool PageHeader(const char* title, const char* subtitle, const char* const* views, const int viewCount, int* view) {
         if (!views || viewCount <= 0 || !view) return PageHeader(title, subtitle);
         return DrawPageHeader(title, subtitle, nullptr, nullptr, true, {views, viewCount, view});
+    }
+
+    bool ViewHeader(const char* title, const char* const* views, const int viewCount, int* view) {
+        if (!title || !views || viewCount <= 0 || !view) return false;
+        const bool searchedView = FollowSearchViews(views, viewCount, view);
+
+        const float fontSize = FontSize();
+        const float titleSize = std::round(fontSize * 1.35f);
+        const float height = std::round(fontSize * 2.0f);
+        const float padding = std::round(fontSize * 0.65f);
+        const float below = std::round(fontSize * 0.6f);
+        const float width = ImGui::GetContentRegionAvail().x;
+        const ImVec2 origin = Floor(ImGui::GetCursorScreenPos());
+        ImFont* strong = OverlayMenuTheme::StrongFont();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->AddText(strong, titleSize, ImVec2(origin.x, std::floor(origin.y + (height - titleSize) * 0.5f)), Col(Palette::Text), title);
+
+        // The words touch, so every point between them picks a view.
+        bool changed = false;
+        float x = origin.x + std::ceil(TextWidth(strong, titleSize, title)) + padding;
+        ImGui::PushID(title);
+        for (int index = 0; index < viewCount; ++index) {
+            const float wordWidth = std::ceil(TextWidth(strong, fontSize, views[index]));
+            ImGui::PushID(index);
+            ImGui::SetCursorScreenPos(ImVec2(x, origin.y));
+            const ImGuiID id = ImGui::GetID("##view");
+            const bool pressed = ImGui::InvisibleButton("##view", ImVec2(wordWidth + padding * 2.0f, height));
+            const bool hovered = ImGui::IsItemHovered();
+            const bool chosen = index == *view;
+            if (hovered && !chosen) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            if (pressed && !chosen) {
+                *view = index;
+                changed = true;
+                UiFeedback::Play(UiFeedback::Sound::Click);
+            }
+            draw->AddText(chosen ? strong : ImGui::GetFont(), fontSize, ImVec2(x + padding, std::floor(origin.y + (height - fontSize) * 0.5f + (titleSize - fontSize) * 0.35f)), Col(chosen || hovered ? Palette::Text : Palette::TextMuted), views[index]);
+            ImGui::RenderNavCursor(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()), id);
+            ImGui::PopID();
+            x += wordWidth + padding * 2.0f;
+        }
+        ImGui::PopID();
+        ImGui::SetCursorScreenPos(origin);
+        ImGui::Dummy(ImVec2(width, height + below));
+        // A page read for the search has no toolbar above it.
+        const bool toolbarChanged = !ReadingForSearch() && ToolbarTitleMenu(title, {views, viewCount, view});
+        ScrollToView(changed, toolbarChanged);
+        return changed || toolbarChanged || searchedView;
     }
 
     float ToolbarTitleReveal(const float scroll) {
@@ -1427,24 +1479,33 @@ namespace UiWidgets {
         return buffer;
     }
 
-    void Tooltip(const char* text) {
-        if (!text || !*text) return;
-        const char* separator = std::strchr(text, kTooltipNoteSeparator);
-        BeginTooltip();
-        ImGui::PushTextWrapPos(FontSize() * 24.0f);
-        if (separator && separator[1] && separator[2]) {
-            if (separator > text) ImGui::TextUnformatted(text, separator);
-            const Tone tone = ToneFromCode(separator[1]);
-            const ImU32 color = tone == Tone::Neutral ? Col(Palette::TextMuted) : Col(ToneColor(tone));
+    namespace {
+        void TooltipNote(const Tone tone, const char* note) {
             ImGui::Dummy(ImVec2(0.0f, 1.0f));
             ImGui::PushFont(OverlayMenuTheme::StrongFont(), SmallSize());
-            ImGui::PushStyleColor(ImGuiCol_Text, color);
-            ImGui::TextUnformatted(separator + 2);
+            ImGui::PushStyleColor(ImGuiCol_Text, tone == Tone::Neutral ? Col(Palette::TextMuted) : Col(ToneColor(tone)));
+            ImGui::TextUnformatted(note);
             ImGui::PopStyleColor();
             ImGui::PopFont();
-        } else {
-            ImGui::TextUnformatted(text);
         }
+
+        // Inside a tooltip: `text` with the note FormatTooltipNote put into it.
+        void TooltipText(const char* text) {
+            const char* separator = std::strchr(text, kTooltipNoteSeparator);
+            if (!separator || !separator[1] || !separator[2]) {
+                ImGui::TextUnformatted(text);
+                return;
+            }
+            if (separator > text) ImGui::TextUnformatted(text, separator);
+            TooltipNote(ToneFromCode(separator[1]), separator + 2);
+        }
+    } // namespace
+
+    void Tooltip(const char* text) {
+        if (!text || !*text) return;
+        BeginTooltip();
+        ImGui::PushTextWrapPos(FontSize() * 24.0f);
+        TooltipText(text);
         ImGui::PopTextWrapPos();
         EndTooltip();
     }
@@ -2342,6 +2403,775 @@ namespace UiWidgets {
 
     void EndRow() {
         FinishRow();
+    }
+
+    // ---- Rings ---------------------------------------------------------
+
+    namespace {
+        // Angles run clockwise from the right, as ImGui's paths do.
+        constexpr float kTau = 2.0f * std::numbers::pi_v<float>;
+        constexpr float kTop = -0.25f * kTau;
+        // An amount's arc runs from the lower left over the top to the lower
+        // right and leaves the quarter at the bottom open.
+        constexpr float kAmountStart = 0.375f * kTau;
+        constexpr float kAmountSweep = 0.75f * kTau;
+
+        ImVec2 OnCircle(const ImVec2& center, const float radius, const float angle) {
+            return ImVec2(center.x + radius * std::cos(angle), center.y + radius * std::sin(angle));
+        }
+
+        float Distance(const ImVec2& first, const ImVec2& second) {
+            return std::hypot(first.x - second.x, first.y - second.y);
+        }
+
+        // An arc with round ends. They are half discs that only touch it, so a
+        // fading ring has no darker ends.
+        void DrawArc(ImDrawList* draw, const ImVec2& center, const float radius, const float thickness, const float from, const float to, const ImU32 color) {
+            if (to <= from) return;
+            draw->PathArcTo(center, radius, from, to);
+            draw->PathStroke(color, ImDrawFlags_None, thickness);
+            constexpr float half = kTau * 0.5f;
+            draw->PathArcTo(OnCircle(center, radius, to), thickness * 0.5f, to, to + half, 8);
+            draw->PathFillConvex(color);
+            draw->PathArcTo(OnCircle(center, radius, from), thickness * 0.5f, from - half, from, 8);
+            draw->PathFillConvex(color);
+        }
+
+        // A ring with a part for each option, `air` apart. `chosen` lies
+        // between two parts while the light moves from one to the other.
+        void DrawParts(ImDrawList* draw, const ImVec2& center, const float radius, const float thickness, const float air, const int count, const float chosen, const bool lit) {
+            const float part = kTau / static_cast<float>((std::max)(count, 1));
+            const float gap = (thickness + air) / radius;
+            const auto drawPart = [&](const float index, const ImU32 color) { DrawArc(draw, center, radius, thickness, kTop + index * part + gap * 0.5f, kTop + (index + 1.0f) * part - gap * 0.5f, color); };
+            for (int index = 0; index < count; ++index)
+                drawPart(static_cast<float>(index), Col(Palette::BorderStrong));
+            if (lit) drawPart(chosen, AccentColor());
+        }
+
+        void DrawAmount(ImDrawList* draw, const ImVec2& center, const float radius, const float thickness, const float amount) {
+            DrawArc(draw, center, radius, thickness, kAmountStart, kAmountStart + kAmountSweep, Col(Palette::BorderStrong));
+            if (amount > 0.0f) DrawArc(draw, center, radius, thickness, kAmountStart, kAmountStart + kAmountSweep * (std::max)(Clamp01(amount), 0.004f), AccentColor());
+        }
+
+        float AmountOf(const float value, const float minimum, const float maximum) {
+            return Clamp01(maximum > minimum ? (value - minimum) / (maximum - minimum) : 0.0f);
+        }
+
+        // Where a choice's light is on its way to the chosen option.
+        float ChosenPart(const ImGuiID id, const int selected) {
+            return OverlayMenuTheme::SlideAnimation(ImHashStr("##chosen", 0, id), static_cast<float>((std::max)(selected, 0)), 18.0f);
+        }
+
+        // The options an arrow key moves to skip the ones that can't be taken.
+        int NextChoice(const Segment* choices, const int count, const int selected, const int step) {
+            int next = selected + step;
+            while (next >= 0 && next < count && !choices[next].enabled)
+                next += step;
+            return next >= 0 && next < count ? next : selected;
+        }
+
+        // Text in the middle of a circle, wrapped to `width`.
+        void CenteredLines(ImDrawList* draw, ImFont* font, const float size, const ImVec2& center, const float width, const ImU32 color, const char* text) {
+            constexpr int kMostLines = 4;
+            const char* starts[kMostLines] = {};
+            const char* ends[kMostLines] = {};
+            int count = 0;
+            const char* end = text + std::strlen(text);
+            for (const char* at = text; at < end && count < kMostLines;) {
+                const char* stop = font->CalcWordWrapPosition(size, at, end, width);
+                if (stop == at) stop = end;
+                starts[count] = at;
+                ends[count++] = stop;
+                at = stop;
+                while (at < end && *at == ' ')
+                    ++at;
+            }
+            const float lineHeight = std::round(size * 1.12f);
+            float y = std::floor(center.y - lineHeight * static_cast<float>(count) * 0.5f);
+            for (int line = 0; line < count; ++line) {
+                draw->AddText(font, size, ImVec2(std::floor(center.x - TextWidth(font, size, starts[line], ends[line]) * 0.5f), y), color, starts[line], ends[line]);
+                y += lineHeight;
+            }
+        }
+
+        // ---- Sheets a ring opens ----
+
+        // A ring's options or its dial stand over the menu, which dims behind
+        // them, around the ring they belong to. A click beside them or Escape
+        // closes them.
+        struct RingSheet {
+            ImDrawList* draw = nullptr;
+            ImVec2 center;
+            float appear = 0.0f;
+        };
+
+        // `reach` is how far the sheet extends from its middle, which moves
+        // in from the menu's edges to fit it.
+        bool BeginRingSheet(const ImGuiID id, const ImVec2& ring, const float reach, RingSheet& sheet) {
+            if (!ImGui::IsPopupOpen(id, ImGuiPopupFlags_None)) return false;
+            // From a search result the ring's own root is the search.
+            const ImGuiWindow* menu = ImGui::GetCurrentWindow()->RootWindow->RootWindowPopupTree;
+            const ImVec2 minimum = menu->Pos;
+            const ImVec2 maximum(menu->Pos.x + menu->Size.x, menu->Pos.y + menu->Size.y);
+            const float appear = OverlayMenuTheme::AppearAnimation(ImHashStr("##ringSheet", 0, id), 18.0f);
+
+            ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+            ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+            constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollWithMouse;
+            const bool open = ImGui::BeginPopupEx(id, flags);
+            ImGui::PopStyleVar(2);
+            if (!open) return false;
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+                return false;
+            }
+
+            const auto fit = [reach](const float at, const float low, const float high) { return high - low > reach * 2.0f ? std::clamp(at, low + reach, high - reach) : (low + high) * 0.5f; };
+            sheet.draw = ImGui::GetWindowDrawList();
+            sheet.center = Floor(ImVec2(fit(ring.x, minimum.x, maximum.x), fit(ring.y, minimum.y, maximum.y)));
+            sheet.appear = appear;
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * appear);
+            sheet.draw->AddRectFilled(minimum, maximum, ImGui::GetColorU32(Palette::WindowBg, 0.94f), Metrics::WindowRounding);
+            return true;
+        }
+
+        void EndRingSheet() {
+            ImGui::PopStyleVar();
+            ImGui::EndPopup();
+        }
+
+        // The options stand around the ring in the direction of their parts.
+        // Returns true when another one was chosen.
+        bool ChoiceSheet(const ImGuiID id, const char* label, const Segment* choices, const int count, int* selected, const ImVec2& ring) {
+            const float fontSize = FontSize();
+            const float option = std::round(fontSize * 2.8f);
+            const float hub = std::round(fontSize * 3.9f);
+            const float distance = std::round(fontSize * (count > 4 ? 9.6f : 8.7f));
+            RingSheet sheet;
+            if (!BeginRingSheet(id, ring, distance + option + fontSize, sheet)) return false;
+
+            ImDrawList* draw = sheet.draw;
+            const float thickness = fontSize * 0.28f;
+            draw->AddCircleFilled(sheet.center, hub + thickness, Col(Palette::WindowBg), 64);
+            DrawParts(draw, sheet.center, hub, thickness, fontSize * 0.35f, count, ChosenPart(id, *selected), *selected >= 0);
+            CenteredLines(draw, ImGui::GetFont(), fontSize, sheet.center, hub * 1.45f, Col(Palette::Text), label);
+
+            const int before = *selected;
+            const float spread = OverlayMenuTheme::ReduceMotion() ? distance : distance * sheet.appear;
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+            bool over = Distance(mouse, sheet.center) <= hub;
+            for (int index = 0; index < count; ++index) {
+                const Segment& choice = choices[index];
+                const float angle = kTop + (static_cast<float>(index) + 0.5f) * kTau / static_cast<float>(count);
+                const ImVec2 center = OnCircle(sheet.center, spread, angle);
+                ImGui::SetCursorScreenPos(ImVec2(center.x - option, center.y - option));
+                ImGui::PushID(index);
+                const bool pressed = ImGui::InvisibleButton("##option", ImVec2(option * 2.0f, option * 2.0f));
+                ImGui::PopID();
+                const bool inside = Distance(mouse, center) <= option;
+                const bool hovered = inside && ImGui::IsItemHovered();
+                over = over || inside;
+                const bool chosen = index == before;
+                if (hovered && choice.enabled) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                if (hovered && choice.tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) Tooltip(choice.tooltip);
+                draw->AddCircleFilled(center, option, chosen ? AccentColor() : Col(hovered && choice.enabled ? Palette::FillHover : Palette::Fill), 48);
+                const ImU32 text = chosen ? OnAccentColor() : Col(choice.enabled ? Palette::Text : Palette::TextFaint);
+                if (choice.label) CenteredLines(draw, chosen ? OverlayMenuTheme::StrongFont() : ImGui::GetFont(), fontSize, center, option * 1.7f, text, choice.label);
+                if (!pressed || !inside || !choice.enabled) continue;
+                *selected = index;
+                ImGui::CloseCurrentPopup();
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) *selected = NextChoice(choices, count, before, -1);
+            if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) *selected = NextChoice(choices, count, before, 1);
+            if (*selected != before) UiFeedback::Play(UiFeedback::Sound::Click);
+            const bool dismissed = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !over;
+            if (dismissed || ImGui::IsKeyPressed(ImGuiKey_Enter, false)) ImGui::CloseCurrentPopup();
+            EndRingSheet();
+            return *selected != before;
+        }
+
+        struct DialTurn {
+            ImGuiID id = 0;
+            bool onRing = false;
+            float amount = 0.0f;
+            ImVec2 pressedAt;
+        };
+
+        DialTurn g_dialTurn;
+
+        // Turns the dial whose item was submitted last while it is held. On
+        // the ring the pointer takes the arc's end along; inside it, dragging
+        // up or right raises the amount and a click changes nothing.
+        void TurnDial(const ImGuiID id, const ImVec2& center, const float radius, float* amount) {
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+            const bool activated = ImGui::IsItemActivated();
+            const float distance = Distance(mouse, center);
+            if (activated) g_dialTurn = {id, distance > radius * 0.72f, *amount, mouse};
+            if (g_dialTurn.id != id) return;
+            if (!g_dialTurn.onRing) {
+                const ImVec2 moved(mouse.x - g_dialTurn.pressedAt.x, mouse.y - g_dialTurn.pressedAt.y);
+                *amount = Clamp01(g_dialTurn.amount + (moved.x - moved.y) / (FontSize() * 12.0f));
+                return;
+            }
+            // Near the middle a small move would swing the arc right around.
+            if (distance < radius * 0.25f) return;
+            float angle = std::atan2(mouse.y - center.y, mouse.x - center.x) - kAmountStart;
+            while (angle < 0.0f)
+                angle += kTau;
+            const float turned = angle <= kAmountSweep ? angle / kAmountSweep : angle < (kAmountSweep + kTau) * 0.5f ? 1.0f : 0.0f;
+            // Crossing the open quarter keeps the end the arc is at.
+            if (activated || std::fabs(turned - *amount) < 0.6f) *amount = turned;
+        }
+
+        bool AmountSheet(const ImGuiID id, const char* label, float* value, const float minimum, const float maximum, const SliderTextFn valueText, const ImVec2& ring) {
+            const float fontSize = FontSize();
+            const float radius = std::round(fontSize * 6.6f);
+            const float thickness = std::round(fontSize * 0.62f);
+            RingSheet sheet;
+            if (!BeginRingSheet(id, ring, radius + fontSize * 1.5f, sheet)) return false;
+
+            const float before = *value;
+            float amount = AmountOf(before, minimum, maximum);
+            const float reach = radius + thickness;
+            ImGui::SetCursorScreenPos(ImVec2(sheet.center.x - reach, sheet.center.y - reach));
+            ImGui::InvisibleButton("##dial", ImVec2(reach * 2.0f, reach * 2.0f));
+            const bool over = Distance(ImGui::GetIO().MousePos, sheet.center) <= reach;
+            if (ImGui::IsItemHovered() && over) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            const float held = amount;
+            if (ImGui::IsItemActive()) TurnDial(id, sheet.center, radius, &amount);
+            constexpr float kStep = 0.02f;
+            float steps = ImGui::GetIO().MouseWheel;
+            if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)) steps += 1.0f;
+            if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)) steps -= 1.0f;
+            if (steps != 0.0f) amount = Clamp01(amount + steps * kStep);
+            if (amount != held) *value = minimum + (maximum - minimum) * amount;
+            if (*value != before) UiFeedback::Play(UiFeedback::Sound::Slider);
+
+            ImDrawList* draw = sheet.draw;
+            draw->AddCircleFilled(sheet.center, reach, Col(Palette::WindowBg), 64);
+            DrawAmount(draw, sheet.center, radius, thickness, amount);
+            char text[64];
+            valueText(*value, text, sizeof(text));
+            ImFont* strong = OverlayMenuTheme::StrongFont();
+            const float room = radius * 1.6f;
+            const float size = std::floor((std::min)(fontSize * 2.0f, fontSize * room / (std::max)(1.0f, TextWidth(strong, fontSize, text))));
+            CenteredText(draw, strong, size, sheet.center.x, std::floor(sheet.center.y - size * 0.72f), Col(Palette::Text), text);
+            CenteredLines(draw, ImGui::GetFont(), SmallSize(), ImVec2(sheet.center.x, sheet.center.y + size * 0.42f + SmallSize()), radius * 1.4f, Col(Palette::TextMuted), label);
+
+            const bool dismissed = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !over;
+            if (dismissed || ImGui::IsKeyPressed(ImGuiKey_Enter, false)) ImGui::CloseCurrentPopup();
+            EndRingSheet();
+            return *value != before;
+        }
+
+        // ---- Small rings ----
+
+        float RingDiameter() {
+            return std::round(FontSize() * 0.53f) * 2.0f;
+        }
+
+        float RingRowHeight() {
+            return std::round(FontSize() * 1.7f);
+        }
+
+        float RingGap() {
+            return std::round(FontSize() * 0.53f);
+        }
+
+        constexpr float kRingThickness = 0.165f;
+
+        void DrawSmallSwitch(ImDrawList* draw, const ImVec2& center, const float on, const bool hovered) {
+            const float radius = RingDiameter() * 0.5f;
+            const float line = (std::max)(1.5f, FontSize() * 0.12f);
+            if (on < 1.0f) draw->AddCircle(center, radius - line * 0.5f - 0.5f, Col(hovered ? Palette::TextFaint : Palette::BorderStrong), 24, line);
+            if (on > 0.0f) draw->AddCircleFilled(center, (radius - 0.5f) * (0.4f + 0.6f * on), ImGui::GetColorU32(ImGuiCol_SliderGrab, on), 24);
+        }
+
+        void DrawSmallChoice(ImDrawList* draw, const ImVec2& center, const int count, const float chosen, const bool lit) {
+            const float thickness = FontSize() * kRingThickness;
+            DrawParts(draw, center, (RingDiameter() - thickness) * 0.5f, thickness, FontSize() * 0.06f, count, chosen, lit);
+        }
+
+        void DrawSmallAmount(ImDrawList* draw, const ImVec2& center, const float amount) {
+            const float thickness = FontSize() * kRingThickness;
+            DrawAmount(draw, center, (RingDiameter() - thickness) * 0.5f, thickness, amount);
+        }
+
+        void RingTooltip(const char* help, const RingStatus* status) {
+            const bool hasHelp = help && *help;
+            const bool hasStatus = status && status->text && *status->text;
+            if (!hasHelp && !hasStatus) return;
+            BeginTooltip();
+            ImGui::PushTextWrapPos(FontSize() * 24.0f);
+            if (hasHelp) TooltipText(help);
+            if (hasStatus) {
+                if (hasHelp) ImGui::Dummy(ImVec2(0.0f, 2.0f));
+                TooltipNote(status->tone, status->text);
+                if (status->detail && *status->detail) {
+                    ImGui::PushFont(nullptr, SmallSize());
+                    ImGui::PushStyleColor(ImGuiCol_Text, Col(Palette::TextMuted));
+                    ImGui::TextUnformatted(status->detail);
+                    ImGui::PopStyleColor();
+                    ImGui::PopFont();
+                }
+            }
+            ImGui::PopTextWrapPos();
+            EndTooltip();
+        }
+
+        // A small ring's row: the ring, its name, and the value it has, all
+        // one hit target. A search result has the name already and shows the
+        // ring with its value alone.
+        struct RingRow {
+            ImGuiID id = 0;
+            ImVec2 center;
+            ImVec2 label;
+            ImVec2 value;
+            float wrap = 0.0f;
+            // Where a mark goes after the last word.
+            ImVec2 end;
+            bool named = true;
+            bool pressed = false;
+            bool hovered = false;
+            bool held = false;
+        };
+
+        RingRow LayoutRing(const char* label, const char* value, const char* help) {
+            RingRow row;
+            row.named = !ShownInResult();
+            const float fontSize = FontSize();
+            const float lineHeight = RingRowHeight();
+            const float valueGap = std::round(fontSize * 0.42f);
+            const float indent = RingDiameter() + RingGap();
+            const float width = (std::max)(1.0f, ImGui::GetContentRegionAvail().x);
+            const float valueWidth = value && *value ? TextWidth(ImGui::GetFont(), fontSize, value) : 0.0f;
+            const float labelWidth = row.named ? TextWidth(ImGui::GetFont(), fontSize, label) : 0.0f;
+            const ImVec2 origin = Floor(ImGui::GetCursorScreenPos());
+            row.wrap = (std::max)(1.0f, width - indent);
+
+            // A name too long for its column wraps, and a value without room
+            // beside it goes on a line of its own.
+            float height = lineHeight;
+            if (labelWidth > row.wrap) height += WrappedHeight(ImGui::GetFont(), fontSize, label, row.wrap) - fontSize;
+            const float textTop = origin.y + std::floor((lineHeight - fontSize) * 0.5f);
+            row.label = ImVec2(origin.x + indent, textTop);
+            const float beside = labelWidth > 0.0f ? labelWidth + valueGap : 0.0f;
+            const bool below = row.named && valueWidth > 0.0f && beside + valueWidth > row.wrap;
+            row.value = below ? ImVec2(row.label.x, textTop + height - lineHeight + fontSize + 2.0f) : ImVec2(row.label.x + beside, textTop);
+            if (below) height += fontSize + 2.0f;
+            // Letters stand a little low in their line, and the ring with them.
+            row.center = ImVec2(origin.x + RingDiameter() * 0.5f, textTop + std::round(fontSize * 0.55f));
+            const float textEnd = valueWidth > 0.0f ? row.value.x + valueWidth : row.label.x + (std::min)(labelWidth, row.wrap);
+            row.end = ImVec2(textEnd, (valueWidth > 0.0f ? row.value.y : textTop) + std::round(fontSize * 0.55f));
+
+            g_row = {origin, width, height};
+            RowText text;
+            text.label = label;
+            text.info = help;
+            // Rings stand close, so a result shows no more of the line than the
+            // ring and the text take, or the row above would show in it.
+            const float lineInset = std::floor((lineHeight - fontSize * 1.2f) * 0.5f);
+            SearchRow(text, ImVec2(origin.x, origin.y + lineInset), ImVec2(valueWidth > 0.0f ? indent + valueWidth : RingDiameter(), lineHeight - lineInset * 2.0f));
+            row.id = ImGui::GetID("##ring");
+            row.pressed = RowBehavior(row.id, &row.hovered, &row.held);
+            return row;
+        }
+
+        // Draws the row's words over its ring, which the caller has drawn, and
+        // its help while the pointer rests on it.
+        void FinishRing(const RingRow& row, const char* label, const char* value, const bool on, const char* help, const RingStatus* status) {
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            const float fontSize = FontSize();
+            if (row.named) draw->AddText(ImGui::GetFont(), fontSize, row.label, Col(on || row.hovered ? Palette::Text : Palette::TextMuted), label, nullptr, row.wrap);
+            if (value && *value) draw->AddText(ImGui::GetFont(), fontSize, row.value, AccentColor(), value);
+            const ImVec2 mark(row.end.x + fontSize * 0.75f, row.end.y);
+            if (status && row.named && (status->tone == Tone::Warning || status->tone == Tone::Danger)) {
+                DrawToneIcon(draw, mark, std::round(fontSize * 0.4f), status->tone);
+            } else if (status && row.named && status->pulse) {
+                const float breathe = 0.35f + 0.65f * (0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 3.0f));
+                draw->AddCircleFilled(mark, std::round(fontSize * 0.22f), ImGui::GetColorU32(ToneColor(status->tone), breathe), 16);
+            }
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) RingTooltip(help, status);
+            ImGui::RenderNavCursor(ImRect(g_row.origin, ImVec2(g_row.origin.x + g_row.width, g_row.origin.y + g_row.height)), row.id);
+        }
+
+        // Moves a choice for an arrow key a search result passed on.
+        bool KeyedChoice(const Segment* choices, const int count, int* selected) {
+            const int key = ResultKey(MenuSearch::ControlChoices);
+            if (key != MenuSearch::KeyBack && key != MenuSearch::KeyForward) return false;
+            const int next = NextChoice(choices, count, *selected, key == MenuSearch::KeyForward ? 1 : -1);
+            if (next == *selected) return false;
+            *selected = next;
+            UiFeedback::Play(UiFeedback::Sound::Click);
+            return true;
+        }
+
+        bool KeyedAmount(float* value, const float minimum, const float maximum) {
+            const int key = ResultKey(MenuSearch::ControlSlider);
+            if (key != MenuSearch::KeyBack && key != MenuSearch::KeyForward) return false;
+            const float next = std::clamp(*value + (maximum - minimum) * (key == MenuSearch::KeyForward ? 0.02f : -0.02f), minimum, maximum);
+            if (next == *value) return false;
+            *value = next;
+            UiFeedback::Play(UiFeedback::Sound::Slider);
+            return true;
+        }
+    } // namespace
+
+    void BeginRings(const char* title, const char* info) {
+        ImGui::PushID(title);
+        g_sectionTitle = title;
+        if (title && *title) GroupTitle(title, 0.0f, info);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
+    }
+
+    void EndRings() {
+        ImGui::PopStyleVar();
+        g_sectionTitle = nullptr;
+        ImGui::PopID();
+        ImGui::Dummy(ImVec2(0.0f, (std::max)(0.0f, std::round(FontSize() * 0.9f) - ImGui::GetStyle().ItemSpacing.y * 2.0f)));
+    }
+
+    float RingIndent() {
+        return RingDiameter() + RingGap();
+    }
+
+    bool RingSwitch(const char* label, bool* value, const char* help, const RingStatus* status) {
+        if (!label || !value) return false;
+        ImGui::PushID(label);
+        const RingRow row = LayoutRing(label, nullptr, help);
+        const bool activated = ImGui::IsItemActivated();
+        const bool keyed = SwitchKeyed(*value);
+        const bool changed = row.pressed || keyed;
+        if (activated || keyed) PlaySwitchSound(value);
+        if (changed) *value = !*value;
+        DrawSmallSwitch(ImGui::GetWindowDrawList(), row.center, OverlayMenuTheme::SmoothAnimation(row.id, *value ? 1.0f : 0.0f, 22.0f), row.hovered);
+        FinishRing(row, label, nullptr, *value, help, status);
+        ImGui::PopID();
+        return changed;
+    }
+
+    bool RingChoice(const char* strId, const char* label, const Segment* choices, const int count, int* selected, const char* help, const RingStatus* status) {
+        if (!strId || !label || !choices || count <= 0 || !selected) return false;
+        ImGui::PushID(strId);
+        const auto name = [&] { return *selected >= 0 && *selected < count ? choices[*selected].label : ""; };
+        const RingRow row = LayoutRing(label, name(), help);
+        bool changed = KeyedChoice(choices, count, selected);
+        DrawSmallChoice(ImGui::GetWindowDrawList(), row.center, count, ChosenPart(row.id, *selected), *selected >= 0);
+        FinishRing(row, label, name(), true, help, status);
+        const ImGuiID sheet = ImGui::GetID("##choices");
+        if (row.pressed) {
+            UiFeedback::Play(UiFeedback::Sound::Click);
+            ImGui::OpenPopupEx(sheet);
+        }
+        changed = ChoiceSheet(sheet, label, choices, count, selected, row.center) || changed;
+        ImGui::PopID();
+        return changed;
+    }
+
+    bool RingAmount(const char* strId, const char* label, float* value, const float minimum, const float maximum, const SliderTextFn valueText, const char* help, const RingStatus* status) {
+        if (!strId || !label || !value || !valueText) return false;
+        ImGui::PushID(strId);
+        char text[64];
+        valueText(*value, text, sizeof(text));
+        const RingRow row = LayoutRing(label, text, help);
+        bool changed = KeyedAmount(value, minimum, maximum);
+        DrawSmallAmount(ImGui::GetWindowDrawList(), row.center, AmountOf(*value, minimum, maximum));
+        FinishRing(row, label, text, true, help, status);
+        const ImGuiID sheet = ImGui::GetID("##amount");
+        if (row.pressed) {
+            UiFeedback::Play(UiFeedback::Sound::Click);
+            ImGui::OpenPopupEx(sheet);
+        }
+        changed = AmountSheet(sheet, label, value, minimum, maximum, valueText, row.center) || changed;
+        ImGui::PopID();
+        return changed;
+    }
+
+    bool RingButton(const char* strId, const char* label, const char* value, const int count, const int chosen, const char* help) {
+        if (!strId || !label) return false;
+        ImGui::PushID(strId);
+        const RingRow row = LayoutRing(label, value, help);
+        if (ImGui::IsItemActivated()) UiFeedback::Play(UiFeedback::Sound::Click);
+        DrawSmallChoice(ImGui::GetWindowDrawList(), row.center, count, ChosenPart(row.id, chosen), chosen >= 0);
+        FinishRing(row, label, value, true, help, nullptr);
+        ImGui::PopID();
+        return row.pressed;
+    }
+
+    // ---- Dials ----
+
+    namespace {
+        float DialRadius() {
+            return std::round(FontSize() * 2.9f);
+        }
+
+        float DialThickness() {
+            return FontSize() * 0.25f;
+        }
+
+        struct DialFace {
+            ImGuiID id = 0;
+            ImVec2 center;
+            // Shrinks a little while pressed.
+            float radius = 0.0f;
+            bool pressed = false;
+            bool hovered = false;
+        };
+
+        // The search finds a dial by `setting`, or not at all without one.
+        DialFace LayoutDial(const char* setting, const char* help) {
+            const ImVec2 size = DialSize();
+            const ImVec2 origin = Floor(ImGui::GetCursorScreenPos());
+            if (setting) {
+                g_row = {origin, size.x, size.y};
+                RowText text;
+                text.label = setting;
+                text.info = help;
+                SearchRow(text, origin, size);
+            }
+            ImGui::SetCursorScreenPos(origin);
+            DialFace face;
+            face.id = ImGui::GetID("##dial");
+            face.pressed = ImGui::InvisibleButton("##dial", size);
+            face.hovered = ImGui::IsItemHovered();
+            face.center = ImVec2(std::floor(origin.x + size.x * 0.5f), origin.y + DialRadius());
+            face.radius = DialRadius() * OverlayMenuTheme::InteractionScale(face.id, ImGui::IsItemActive());
+            if (face.hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            return face;
+        }
+
+        // The name and the value under a dial, and its help while the pointer
+        // rests on it.
+        void FinishDial(const DialFace& face, const char* label, const char* value, const bool on, const char* help) {
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            const float y = face.center.y + DialRadius() + std::round(FontSize() * 0.5f);
+            CenteredText(draw, ImGui::GetFont(), FontSize(), face.center.x, y, Col(on || face.hovered ? Palette::Text : Palette::TextMuted), label);
+            if (value && *value) CenteredText(draw, ImGui::GetFont(), SmallSize(), face.center.x, y + FontSize() + std::round(FontSize() * 0.15f), Col(Palette::TextMuted), value);
+            if (help && *help && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) Tooltip(help);
+            ImGui::RenderNavCursor(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()), face.id);
+        }
+
+        // The disc in a dial's middle, lit as far as `on`.
+        void DrawDisc(const DialFace& face, const float share, const float on) {
+            const ImU32 idle = face.hovered ? Palette::BoxHover : Palette::BoxBg;
+            const ImU32 lit = face.hovered ? Lerp(AccentRaw(), IM_COL32(255, 255, 255, 255), 0.1f) : AccentRaw();
+            ImGui::GetWindowDrawList()->AddCircleFilled(face.center, face.radius * share, Col(Lerp(idle, lit, on)), 64);
+        }
+
+        // A number as large as fits, and under it the unit a second line names.
+        void DrawDialText(const DialFace& face, const char* text, const ImU32 color) {
+            ImFont* strong = OverlayMenuTheme::StrongFont();
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            const char* unit = std::strchr(text, '\n');
+            const std::string number = unit ? std::string(text, unit) : std::string(text);
+            const float room = face.radius * 1.36f;
+            const float size = std::floor((std::min)(FontSize() * 1.25f, FontSize() * room / (std::max)(1.0f, TextWidth(strong, FontSize(), number.c_str()))));
+            const float unitSize = std::round(FontSize() * 0.76f);
+            const float height = unit ? size + unitSize : size;
+            const float top = std::floor(face.center.y - height * 0.5f - 1.0f);
+            CenteredText(draw, strong, size, face.center.x, top, color, number.c_str());
+            if (unit) CenteredText(draw, ImGui::GetFont(), unitSize, face.center.x, top + size, ScaleAlpha(color, 0.75f), unit + 1);
+        }
+
+        constexpr float kSwitchDisc = 0.84f;
+        constexpr float kRingedDisc = 0.77f;
+        constexpr float kDialIcon = 0.72f;
+    } // namespace
+
+    ImVec2 DialSize() {
+        const float fontSize = FontSize();
+        return ImVec2(std::round(fontSize * 8.6f), DialRadius() * 2.0f + std::round(fontSize * 0.5f) + fontSize + std::round(fontSize * 0.15f) + SmallSize());
+    }
+
+    void CenterDials(const int count, const float gap) {
+        const float width = DialSize().x * static_cast<float>(count) + gap * static_cast<float>(count - 1);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (std::max)(0.0f, std::floor((ImGui::GetContentRegionAvail().x - width) * 0.5f)));
+    }
+
+    bool DialSwitch(const char* label, const TileIconFn icon, const int iconValue, bool* value, const char* help) {
+        if (ShownInResult()) return RingSwitch(label, value, help);
+        if (!label || !value) return false;
+        ImGui::PushID(label);
+        const DialFace face = LayoutDial(label, help);
+        if (ImGui::IsItemActivated()) PlaySwitchSound(value);
+        if (face.pressed) *value = !*value;
+        const float on = OverlayMenuTheme::SmoothAnimation(face.id, *value ? 1.0f : 0.0f, 20.0f);
+        DrawDisc(face, kSwitchDisc, on);
+        if (icon) icon(ImGui::GetWindowDrawList(), face.center, std::round(FontSize() * kDialIcon), on > 0.5f ? OnAccentColor() : Col(Palette::TextFaint), iconValue);
+        FinishDial(face, label, nullptr, *value, help);
+        ImGui::PopID();
+        return face.pressed;
+    }
+
+    bool DialChoice(const char* strId, const char* label, const TileIconFn icon, const Segment* choices, const int count, int* selected, const char* help) {
+        if (ShownInResult()) return RingChoice(strId, label, choices, count, selected, help);
+        if (!strId || !label || !choices || count <= 0 || !selected) return false;
+        ImGui::PushID(strId);
+        const DialFace face = LayoutDial(label, help);
+        const float thickness = DialThickness();
+        DrawDisc(face, kRingedDisc, 0.0f);
+        DrawParts(ImGui::GetWindowDrawList(), face.center, face.radius - thickness * 0.5f, thickness, FontSize() * 0.36f, count, ChosenPart(face.id, *selected), *selected >= 0);
+        const bool known = *selected >= 0 && *selected < count;
+        if (icon && known) icon(ImGui::GetWindowDrawList(), face.center, std::round(FontSize() * kDialIcon), Col(Palette::Text), *selected);
+        FinishDial(face, label, known ? choices[*selected].label : nullptr, true, help);
+        const ImGuiID sheet = ImGui::GetID("##choices");
+        if (face.pressed) {
+            UiFeedback::Play(UiFeedback::Sound::Click);
+            ImGui::OpenPopupEx(sheet);
+        }
+        const bool changed = ChoiceSheet(sheet, label, choices, count, selected, face.center);
+        ImGui::PopID();
+        return changed;
+    }
+
+    bool DialAmount(const char* strId, const char* label, float* value, const float minimum, const float maximum, const SliderTextFn valueText, const char* help) {
+        if (ShownInResult()) return RingAmount(strId, label, value, minimum, maximum, valueText, help);
+        if (!strId || !label || !value || !valueText) return false;
+        ImGui::PushID(strId);
+        DialFace face = LayoutDial(label, help);
+        // Turning it is the feedback; a squash would move the ring from under
+        // the pointer.
+        face.radius = DialRadius();
+        const float before = *value;
+        const float held = AmountOf(before, minimum, maximum);
+        float amount = held;
+        if (ImGui::IsItemActive()) TurnDial(face.id, face.center, face.radius, &amount);
+        if (amount != held) *value = minimum + (maximum - minimum) * amount;
+        if (*value != before) UiFeedback::Play(UiFeedback::Sound::Slider);
+
+        const float thickness = DialThickness();
+        DrawDisc(face, kRingedDisc, 0.0f);
+        DrawAmount(ImGui::GetWindowDrawList(), face.center, face.radius - thickness * 0.5f, thickness, amount);
+        char text[64];
+        valueText(*value, text, sizeof(text));
+        DrawDialText(face, text, Col(Palette::Text));
+        FinishDial(face, label, nullptr, true, ImGui::IsItemActive() ? nullptr : help);
+        ImGui::PopID();
+        return *value != before;
+    }
+
+    bool DialButton(const char* label, const TileIconFn icon, const int iconValue, const char* help, const bool enabled) {
+        if (!label) return false;
+        ImGui::PushID(label);
+        if (!enabled) ImGui::BeginDisabled();
+        const DialFace face = LayoutDial(label, help);
+        if (ImGui::IsItemActivated()) UiFeedback::Play(UiFeedback::Sound::Click);
+        DrawDisc(face, kSwitchDisc, 0.0f);
+        if (icon) icon(ImGui::GetWindowDrawList(), face.center, std::round(FontSize() * kDialIcon), Col(Palette::Text), iconValue);
+        FinishDial(face, label, nullptr, true, help);
+        if (!enabled) ImGui::EndDisabled();
+        ImGui::PopID();
+        return face.pressed;
+    }
+
+    bool DialOption(const char* strId, const char* title, const DialContent& content, const char* description, const bool selected) {
+        if (!strId || !title) return false;
+        ImGui::PushID(strId);
+        const DialFace face = LayoutDial(nullptr, nullptr);
+        if (ImGui::IsItemActivated() && !selected) UiFeedback::Play(UiFeedback::Sound::Click);
+
+        const float thickness = DialThickness();
+        const float on = OverlayMenuTheme::SmoothAnimation(face.id, selected ? 1.0f : 0.0f, 20.0f);
+        const ImU32 color = on > 0.5f ? OnAccentColor() : Col(Palette::Text);
+        DrawDisc(face, content.text ? kRingedDisc : kSwitchDisc, on);
+        if (content.text) {
+            const float filled = OverlayMenuTheme::SlideAnimation(ImGui::GetID("##amount"), Clamp01(content.amount), 14.0f);
+            DrawAmount(ImGui::GetWindowDrawList(), face.center, face.radius - thickness * 0.5f, thickness, filled);
+            DrawDialText(face, content.text, color);
+        } else if (content.icon) {
+            content.icon(ImGui::GetWindowDrawList(), face.center, std::round(FontSize() * kDialIcon), color, content.iconValue);
+        }
+        FinishDial(face, title, content.detail, selected, description);
+        ImGui::PopID();
+        return face.pressed && !selected;
+    }
+
+    namespace {
+        float RingWordGap() {
+            return std::round(FontSize() * 1.35f);
+        }
+
+        float RingWordWidth(const char* label) {
+            return RingIndent() + std::ceil(TextWidth(ImGui::GetFont(), FontSize(), label));
+        }
+    } // namespace
+
+    float RingWordsWidth(const char* const* labels, const int count) {
+        float width = 0.0f;
+        for (int index = 0; index < count; ++index)
+            width += RingWordWidth(labels[index]) + (index > 0 ? RingWordGap() : 0.0f);
+        return width;
+    }
+
+    bool RingWords(const char* strId, const char* const* labels, const int count, int* selected) {
+        if (!strId || !labels || !selected) return false;
+        ImGui::PushID(strId);
+        const float height = RingRowHeight();
+        const float between = RingWordGap();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        bool changed = false;
+        for (int index = 0; index < count; ++index) {
+            if (index > 0) ImGui::SameLine(0.0f, between);
+            ImGui::PushID(index);
+            const ImVec2 origin = Floor(ImGui::GetCursorScreenPos());
+            const ImGuiID id = ImGui::GetID("##word");
+            const bool pressed = ImGui::InvisibleButton("##word", ImVec2(RingWordWidth(labels[index]), height));
+            const bool hovered = ImGui::IsItemHovered();
+            if (pressed && index != *selected) {
+                *selected = index;
+                changed = true;
+                UiFeedback::Play(UiFeedback::Sound::Click);
+            }
+            const bool chosen = index == *selected;
+            if (hovered && !chosen) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            const float textTop = origin.y + std::floor((height - FontSize()) * 0.5f);
+            DrawSmallSwitch(draw, ImVec2(origin.x + RingDiameter() * 0.5f, textTop + std::round(FontSize() * 0.55f)), OverlayMenuTheme::SmoothAnimation(id, chosen ? 1.0f : 0.0f, 22.0f), hovered);
+            draw->AddText(ImGui::GetFont(), FontSize(), ImVec2(origin.x + RingIndent(), textTop), Col(chosen || hovered ? Palette::Text : Palette::TextMuted), labels[index]);
+            ImGui::RenderNavCursor(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()), id);
+            ImGui::PopID();
+        }
+        ImGui::PopID();
+        return changed;
+    }
+
+    // ---- Shares ----
+
+    namespace {
+        float ShareTotal(const RingShare* shares, const int count) {
+            float total = 0.0f;
+            for (int index = 0; index < count; ++index)
+                total += (std::max)(0.0f, shares[index].amount);
+            return total;
+        }
+    } // namespace
+
+    void DrawRingShares(ImDrawList* draw, const ImVec2& center, const float radius, const float thickness, const RingShare* shares, const int count, const int lit) {
+        const float total = ShareTotal(shares, count);
+        if (total <= 0.0f) return;
+        const float gap = count > 1 ? 3.0f / radius : 0.0f;
+        float from = kTop;
+        for (int index = 0; index < count; ++index) {
+            const float to = from + (std::max)(0.0f, shares[index].amount) / total * kTau;
+            // The thinnest share still shows.
+            draw->PathArcTo(center, radius, from + gap * 0.5f, (std::max)(from + gap * 0.5f + 0.01f, to - gap * 0.5f));
+            draw->PathStroke(ImGui::GetColorU32(shares[index].color, lit >= 0 && lit != index ? 0.3f : 1.0f), ImDrawFlags_None, thickness);
+            from = to;
+        }
+    }
+
+    int RingShareAt(const ImVec2& point, const ImVec2& center, const float radius, const float thickness, const RingShare* shares, const int count) {
+        const float total = ShareTotal(shares, count);
+        if (total <= 0.0f || std::fabs(Distance(point, center) - radius) > thickness * 0.5f + 2.0f) return -1;
+        float angle = std::atan2(point.y - center.y, point.x - center.x) - kTop;
+        if (angle < 0.0f) angle += kTau;
+        for (int index = 0; index < count; ++index) {
+            angle -= (std::max)(0.0f, shares[index].amount) / total * kTau;
+            if (angle <= 0.0f) return index;
+        }
+        return count - 1;
     }
 
     // ---- Scrolling -----------------------------------------------------

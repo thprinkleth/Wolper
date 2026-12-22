@@ -198,6 +198,79 @@ namespace UiWidgets {
     void BeginRow(const char* label, const char* help, float controlWidth, float controlHeight = 0.0f, ImU32 dot = 0, const char* detail = nullptr);
     void EndRow();
 
+    // ---- Rings ---------------------------------------------------------
+    // A setting as a ring whose shape says what it is: a disc filled while a
+    // switch is on, a ring with a part for each choice, or an arc as long as
+    // an amount. Small rings stand in columns with their name beside them;
+    // dials, with an icon or a number, are for the few settings a page is
+    // about. A choice opens its options around the ring, and a small amount
+    // opens as a dial to turn. The help shows on hover.
+
+    // What a setting is doing right now, for one that can fail or takes a
+    // moment. It shows under the help, and a warning or work in progress as a
+    // mark after the name as well.
+    struct RingStatus {
+        Tone tone = Tone::Neutral;
+        const char* text = nullptr;
+        const char* detail = nullptr;
+        bool pulse = false;
+    };
+
+    // The small rings between them stand under `title`.
+    void BeginRings(const char* title, const char* info = nullptr);
+    void EndRings();
+    bool RingSwitch(const char* label, bool* value, const char* help = nullptr, const RingStatus* status = nullptr);
+    bool RingChoice(const char* strId, const char* label, const Segment* choices, int count, int* selected, const char* help = nullptr, const RingStatus* status = nullptr);
+    bool RingAmount(const char* strId, const char* label, float* value, float minimum, float maximum, SliderTextFn valueText, const char* help = nullptr, const RingStatus* status = nullptr);
+    // A choice with a picker of its own: `chosen` of `count` parts is lit, or
+    // none for -1. Returns true when clicked, to open the picker.
+    bool RingButton(const char* strId, const char* label, const char* value, int count, int chosen, const char* help = nullptr);
+    // How far in the rings that depend on the one above them stand.
+    float RingIndent();
+
+    // Every dial takes the same room, so a row of them lines up.
+    ImVec2 DialSize();
+    // Moves the cursor to where a row of `count` dials `gap` apart starts to
+    // stand in the middle of the width that is left.
+    void CenterDials(int count, float gap);
+    bool DialSwitch(const char* label, TileIconFn icon, int iconValue, bool* value, const char* help = nullptr);
+    // `icon` draws the chosen option, named by its index.
+    bool DialChoice(const char* strId, const char* label, TileIconFn icon, const Segment* choices, int count, int* selected, const char* help = nullptr);
+    bool DialAmount(const char* strId, const char* label, float* value, float minimum, float maximum, SliderTextFn valueText, const char* help = nullptr);
+    // Returns true when clicked. Keeps its place and greys out while disabled.
+    bool DialButton(const char* label, TileIconFn icon, int iconValue, const char* help = nullptr, bool enabled = true);
+    // What stands in a dial that is one of a few exclusive choices: a number
+    // with its unit on a second line, or an icon where there is none, inside
+    // an arc filled to `amount` from 0 to 1. The detail goes under the title.
+    struct DialContent {
+        const char* text = nullptr;
+        float amount = 0.0f;
+        TileIconFn icon = nullptr;
+        int iconValue = 0;
+        const char* detail = nullptr;
+    };
+    // The description shows on hover. Returns true when chosen while not
+    // selected.
+    bool DialOption(const char* strId, const char* title, const DialContent& content, const char* description, bool selected);
+
+    // A choice of one from a few words side by side, each with a small ring.
+    bool RingWords(const char* strId, const char* const* labels, int count, int* selected);
+    float RingWordsWidth(const char* const* labels, int count);
+
+    // A page's title with its views as words beside it, for a page without
+    // lists. It follows the search and the toolbar as PageHeader does.
+    bool ViewHeader(const char* title, const char* const* views, int viewCount, int* view);
+
+    // A whole as a ring split into parts, clockwise from the top. `lit` is
+    // the part that stands out, or -1 for none.
+    struct RingShare {
+        float amount = 0.0f;
+        ImU32 color = 0;
+    };
+    void DrawRingShares(ImDrawList* draw, const ImVec2& center, float radius, float thickness, const RingShare* shares, int count, int lit = -1);
+    // The part of that ring under `point`, or -1.
+    int RingShareAt(const ImVec2& point, const ImVec2& center, float radius, float thickness, const RingShare* shares, int count);
+
     // Shows what is left to scroll in the current scrolling window: a slim
     // bar along its right edge, which can be dragged, and fades at the edges
     // where more content waits. Call it last in the window. `bottomInset` is
