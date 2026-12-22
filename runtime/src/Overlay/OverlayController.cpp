@@ -13,20 +13,6 @@
 #include "src/State/StreamerMode.h"
 
 namespace {
-    bool ShouldConfineGameplayCursor() {
-        if (!GameContext::isInGame.load(std::memory_order_acquire) || !GameContext::matchStarted.load(std::memory_order_acquire) || !GameContext::clientAcceptsInput.load(std::memory_order_acquire)) return false;
-
-        auto* controller = GameContext::LocalController;
-        auto* pawn = controller ? controller->Pawn : nullptr;
-        auto* hud = static_cast<ATgClientHUD*>(GameContext::LocalHud);
-        auto* viewport = GameContext::LocalPlayer ? GameContext::LocalPlayer->ViewportClient : nullptr;
-        if (!controller || !controller->IsA(ATgPlayerController::StaticClass()) || !pawn || pawn->Controller != controller || pawn->Health <= 0 || pawn->bDeleteMe || pawn->bPendingDelete) return false;
-        if (controller->bIgnoreMoveInput || controller->bIgnoreLookInput || controller->bCinematicMode || static_cast<ATgPlayerController*>(controller)->bEnableMouseCursor) return false;
-        if (!hud || !hud->m_pMovie || hud->m_bShowCursor || hud->m_pMovie->bCaptureInput) return false;
-        if (!viewport || viewport->bShowSystemMouseCursor || !GameContext::WorldInfo || GameContext::WorldInfo->Pauser) return false;
-        return !GameContext::ReplicationInfo->bIsSpectator && !GameContext::ReplicationInfo->bOnlySpectator;
-    }
-
     struct ObjectSnapshot {
         const void* engine = nullptr;
         const void* localPlayer = nullptr;
@@ -153,5 +139,5 @@ void UpdateOverlayRuntime() {
         GameContext::SetOverlayLookInputSuppressed(false);
     }
     wasProductInputCaptured = productInputCaptured;
-    CursorClipHook::SetGameplayCursorActive(!overlayState.menuOpen.load(std::memory_order_acquire) && !productInputCaptured && ShouldConfineGameplayCursor());
+    CursorClipHook::SetGameplayCursorActive(!overlayState.menuOpen.load(std::memory_order_acquire) && !productInputCaptured && GameContext::MouseAims());
 }

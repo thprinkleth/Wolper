@@ -28,6 +28,9 @@ namespace GameContext {
     bool RefreshObjects();
     void UpdateMatchLifecycle();
     void NotifyHudPostRender(UObject* object);
+    // The player's own character is alive and under their control in a started match with no pointer
+    // on screen, so the mouse aims. Game thread only.
+    bool MouseAims();
     void FindClientSettings();
     bool IsGameReticleDisabledByConfig();
     bool IsGameReticleConfigDetected();

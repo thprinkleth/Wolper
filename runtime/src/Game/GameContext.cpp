@@ -240,6 +240,20 @@ namespace GameContext {
         matchStarted.store(true, std::memory_order_release);
     }
 
+    bool MouseAims() {
+        if (!isInGame.load(std::memory_order_acquire) || !matchStarted.load(std::memory_order_acquire) || !clientAcceptsInput.load(std::memory_order_acquire)) return false;
+
+        auto* controller = LocalController;
+        auto* pawn = controller ? controller->Pawn : nullptr;
+        auto* hud = static_cast<ATgClientHUD*>(LocalHud);
+        auto* viewport = LocalPlayer ? LocalPlayer->ViewportClient : nullptr;
+        if (!controller || !controller->IsA(ATgPlayerController::StaticClass()) || !pawn || pawn->Controller != controller || pawn->Health <= 0 || pawn->bDeleteMe || pawn->bPendingDelete) return false;
+        if (controller->bIgnoreMoveInput || controller->bIgnoreLookInput || controller->bCinematicMode || static_cast<ATgPlayerController*>(controller)->bEnableMouseCursor) return false;
+        if (!hud || !hud->m_pMovie || hud->m_bShowCursor || hud->m_pMovie->bCaptureInput) return false;
+        if (!viewport || viewport->bShowSystemMouseCursor || !WorldInfo || WorldInfo->Pauser) return false;
+        return !ReplicationInfo->bIsSpectator && !ReplicationInfo->bOnlySpectator;
+    }
+
     void FindClientSettings() {
         ClientSettings = nullptr;
         g_clientSettingsObjectIndex = -1;
