@@ -13,21 +13,17 @@ controls.
   the pointer grow, the one under it shows its name, and a dot marks the
   chosen page. Product icons can be dragged into a new order, which is
   saved with the interface settings; Keybinds and Appearance keep their
-  places at the end. The page keeps `Metrics::PageBottomSpacing` free at its end so
-  it can scroll clear of the dock. A wide page that scrolls as a whole in its
-  own area runs on under the dock the same way and fades out just above it; a
-  card that scrolls a list inside it stops that far above the bottom.
-- A product tab that lays out in columns returns `ProductExtension::WidePage`
-  from its `renderTab`. The menu then glides to a window of the screen's shape
-  (1600 by 900, or the size the player gave it) while that tab shows, and back
-  when it is left, and the zoom button fills the screen. Such a page has one row
-  of views and no `PageHeader`. Use it for pages of many figures read side by
-  side, which fit above the dock and let only a long list scroll, and for
-  settings laid out as rings, which show as many settings at once as fit.
-- The menu shows that it can be resized: a zoom button beside the close
-  button glides it to the screen's height and back (double-clicking the
-  empty toolbar does the same), and the bottom-right corner carries a
-  visible grip. Every edge resizes as well.
+  places at the end.
+- Every page shows in the same window, 1600 by 900 unless the player gave it
+  another size. A larger interface size or a smaller screen shrinks it to fit,
+  and it goes back once there is room. A zoom button beside the close button
+  glides it to the screen's height and back (double-clicking the empty toolbar
+  does the same), the bottom-right corner carries a visible grip, and every
+  edge resizes.
+- A page opens with `PageHeader`, which stands in the toolbar, so it stays
+  while the page scrolls: the product's master switch as a ring where it has
+  one, the title, and the page's views as words. It is the page's only level
+  of navigation, and no sentence explains the page.
 - The toolbar carries a search button (Ctrl+F) that finds a setting on any
   page by words of its label, its section, its page or view, and its help,
   forgiving one mistyped letter. It opens as the field alone. A result shows
@@ -52,64 +48,18 @@ controls.
 - A result's control is the page's: the page is drawn inside a window the
   size of the control and scrolled to it, once a frame for each result, so
   what the page does on a change happens. `ReadingForSearch` is true then
-  as well, section and card grounds are left out, and the page is laid out
-  very tall. A row drawn with `UiWidgets` rows or `BeginRow` needs nothing
-  for it; keep what a page does while `ReadingForSearch` is true cheap.
-- A page opens with `PageHeader`: a large bold title, one sentence about the
-  page, and on the right either the product's master switch or a segmented
-  choice between the page's views. Once the title scrolls away, its name
-  settles into the toolbar. On a page with views, the toolbar title also
-  names the chosen view ("Performance · Boost") and opens a menu of the
-  views; a view chosen there keeps the page scrolled just below its header,
-  so the menu stays in reach.
-- Settings are laid out either as rings, described under Rings, or in lists. A
-  page uses one of the two throughout.
-- Settings in lists live in sections (`BeginSection` / `EndSection`): rounded
-  lists of rows separated by hairlines. A section title is the first line
-  inside the list, in sentence case, with an optional "?" for a note about the
-  whole list; nothing that belongs to a list or card sits loose above it. A
-  footer below the list is only for a note every player must see.
-- A row is a label, an optional "?" after it, and one control on the right
-  (`SwitchRow`, `SliderRow`, `SegmentedRow`, `KeybindRow`, `ColorRow`,
-  `ButtonRow`, `ValueRow`, `ActionRow`, or `BeginRow` / `EndRow` for a custom
-  control). The row's help text shows behind the "?" on hover. Leave it out
-  when the label says enough. Text under a label is for data, such as an
-  account name or a status detail, not for explanations.
-- Sliders, segmented controls, and keys share one control column per list
-  width, so they start and end at the same place in every row and every list
-  of that width, indented or not. Switches, buttons, and colour wells keep
-  their own size at the right edge. A control wider than half the list goes
-  under its label, and then every slider, segmented control, and key in every
-  list of that width goes under its label too, so the lists keep one layout.
-- A switch row toggles from anywhere on the row. Actions that belong to a
-  list, such as Add profile or Sign out, are `ActionRow`s in that list.
-- An action on a list row that can't be undone, such as deleting a saved
-  match, is a `HoldButton` rather than a second button asking to confirm: held
-  for half a second it fills with the danger colour from its foot and acts, and
-  let go early it empties again.
-- Free-form content inside a list (a picker, a preview, a set of tiles) goes
-  in `BeginBlock` / `EndBlock`. Content that is not a list goes in a card
-  (`BeginCard`) under a `SectionHeader`.
-- Dependent options sit indented under the option they depend on, inside the
-  same list: `BeginReveal` when they only exist while it is on, or an indent
-  of `Metrics::RevealIndent` (with `BeginDisabled` when they should stay
-  visible but greyed out). A status line's text starts at the same indent, so
-  actions on what it describes, such as Sign out, line up under it.
+  as well, and the page is laid out very tall. A setting drawn with
+  `UiWidgets` needs nothing for it; keep what a page does while
+  `ReadingForSearch` is true cheap.
 - Recording a key opens a sheet in the middle of the screen over a dimmed
   backdrop. It names the action, shows the key being replaced, and offers
   Cancel and, for feature keys, Remove key; Escape cancels.
 - A product can ask how a new player wants it set up the first time its page
   shows, with `SetupSheet` after the page is drawn: a few rows of
-  `ChoiceCard`s, or `DialOption`s where the page is made of rings, over the
-  menu, blurred behind it, that apply as they are picked, and one Done. Only
-  what the player had before stays a choice next to the presets, so nothing
-  they set up is lost; it saves that the sheet was answered and never opens
-  again.
-- Pages with many sections use `BeginColumns` so wide windows show two
-  columns and narrow ones stack them. The page keeps a readable width on very
-  wide windows. A surface that belongs to the whole page, such as the
-  crosshair's canvas, stays in view beside the settings while the page
-  scrolls instead of the settings scrolling in a box of their own.
+  `DialOption`s over the menu, blurred behind it, that apply as they are
+  picked, and one Done. Only what the player had before stays a choice next to
+  the presets, so nothing they set up is lost; it saves that the sheet was
+  answered and never opens again.
 - A page with keys or mouse actions of its own shows each where it acts, not
   in a tooltip: a keycap at the end of the action's row, and the mouse's
   buttons under the surface they work on, lit while held. The page takes its
@@ -120,10 +70,46 @@ controls.
   edge, always shown while there is more to see and draggable, and fades
   where content continues past the edge.
 
-## Rings
+## Layout
 
-A ring page has no lists, cards, or boxes: its settings stand on the page in
-columns, and space and titles group them.
+- A page stands on one grid of up to four columns (`PageGrid`): four at the
+  menu's own size, three and two in smaller windows. Everything on it starts
+  at a column and is a whole number of columns wide (`Grid::Span`), and what
+  stands side by side ends at one line. `BeginRegion` lays content out in a
+  column.
+- Nothing is in a box. Things stand on the page, grouped by space and a title,
+  and a table's rows are parted by hairlines. A surface of its own is for what
+  floats (sheets, pop-ups, windows over the game), for pictures, and for the
+  controls themselves.
+- What the page is about comes first and takes the most room: the picture, the
+  chosen match, the chart. The settings that decide the most stand beside it
+  or at the top, the rest follows in groups (`BeginGroups`, which fills the
+  shortest column). Related things stand next to each other.
+- At the menu's own size a page ends above the dock without scrolling where it
+  can. `PageRoom` says how tall content can be for that; a picture or chart
+  takes the height that is left. Only long lists scroll, in place, and their
+  own area ends at the same line as what is beside it.
+- Free room at the end of a page is fine; holes in the middle of one, or a
+  control far from its name, are not. Never stretch or add something only to
+  fill.
+- A preview has the proportions of what it shows. What it shows on the
+  player's screen has the size it has there, times the preview's scale.
+- Sizes come from the width given and from the content in the same frame, never
+  from what was measured the frame before, or the page shakes. Room for
+  something that comes and goes, such as a status, is always kept.
+- Text is never cut to fit where the page has room. Where a name can be too
+  long, such as a player's, it is shortened with "…" and whole on hover.
+- A page with nothing to show yet says what will show up and offers the one
+  step that gets there (`EmptyState`), in the place where it will stand. Its
+  settings stay in reach.
+- An action that can't be undone, such as deleting a saved match, is a
+  `HoldButton` rather than a second button asking to confirm: held for half a
+  second it fills with the danger colour from its foot and acts, and let go
+  early it empties again.
+- Actions on a thing stand on its title line at the right (`TitleLine` with
+  `SmallButton`s). A page has at most one primary button.
+
+## Rings
 
 - A ring means one of two things: something the player sets, or a whole split
   into its parts. Figures are numbers, time is lines or bars, pictures stay
@@ -135,13 +121,18 @@ columns, and space and titles group them.
 - The few settings that decide the most are dials at the top of the page
   (`DialSwitch`, `DialChoice`, `DialAmount`, `DialButton`, or `DialOption` for
   one of a few presets), each with its value or an icon inside and its name
-  under it. Keep them to about six.
+  under it, between `BeginDials` and `EndDials`. Keep them to about six. A page
+  of few settings can have all of them as dials.
 - Everything else is a small ring with its name beside it and its value after
-  the name in the accent (`RingSwitch`, `RingChoice`, `RingAmount`, and
-  `RingButton` for a picker of its own), under a group title from `BeginRings`.
-  Lay the groups out in as many columns as the width takes, so a wide window
-  shows every setting without scrolling. Names are a few words, since they are
-  what the player scans.
+  the name in the accent (`RingSwitch`, `RingChoice`, `RingAmount`,
+  `RingColor`, and `RingButton` for a picker of its own), under a group title
+  from `BeginRings`. Names are a few words, since they are what the player
+  scans.
+- A key is a keycap with what it does beside it (`RingKey`), and something to
+  read among settings is a muted name with its value (`RingFact`). Keys that
+  work anywhere are on the Keybinds page, which lists every product's
+  (`renderKeybinds`) and draws them on the player's keyboard; a page repeats
+  one only where it is part of what the page is about.
 - The help shows on hover anywhere on the ring or its name, with no "?". Only
   a group's title carries one, for a note about the whole group. What a
   setting is doing right now (`RingStatus`) stands under the help; a warning or
@@ -151,10 +142,8 @@ columns, and space and titles group them.
   page turns in place. Escape or a click beside it closes them.
 - Dependent settings stand under the one they depend on, in by `RingIndent`,
   greyed out while it is off.
-- `ViewHeader` names the page with its views as words beside the title, and
-  `RingWords` is a choice of one from a few words in a row, such as what a
-  chart shows. Search finds rings, dials, and views by themselves, as it does
-  rows.
+- `RingWords` is a choice of one from a few words in a row, such as what a
+  chart shows. Search finds rings, dials, and views by themselves.
 - A split ring (`DrawRingShares`) has its total in the middle and its parts
   named beside or under it with their shares. Hovering a part or its name
   lights both and puts that part's numbers in the middle. The largest part
@@ -163,12 +152,11 @@ columns, and space and titles group them.
 ## Look
 
 - Surfaces are untinted greys that get lighter as they come forward: the
-  near-black page, lists and cards, controls inside lists, then the dock,
-  pop-ups, tooltips, and sheets. Lists, cards, pop-ups, the dock, and the
-  window carry a faint light rim (`Palette::Rim`) that lifts them off the
-  dark behind them; the menu, the dock, and sheets also float on a soft
-  shadow (`DrawShadow`). Do not put lists inside lists or cards inside
-  cards.
+  near-black page, controls, then the dock, pop-ups, tooltips, and sheets.
+  Pop-ups, the dock, and the window carry a faint light rim (`Palette::Rim`)
+  that lifts them off the dark behind them; the menu, the dock, and sheets
+  also float on a soft shadow (`DrawShadow`). Never put a surface inside
+  another of its kind.
 - Accent is for selection, focus rings, switches that are on, slider fills,
   and the one primary action on a page. Chosen segments are a neutral
   lighter fill. Text on an accent fill uses `Palette::OnAccent`.
@@ -211,9 +199,9 @@ columns, and space and titles group them.
   under the pointer stays where it is while they grow. A dragged icon
   follows the pointer, the others glide aside to open its new place, and
   once let go it glides into that place.
-- The interface size follows its slider while it is dragged. The menu zooms
-  about the pointer, so the knob or segment under it stays there, and once
-  let go a menu that sticks out past the screen slides back onto it.
+- The interface size follows its dial while it is turned. The menu zooms
+  about the pointer, so the dial under it stays there, and once let go a menu
+  that sticks out past the screen slides back onto it.
 - Never animate a size or position that pushes other content; reveals fade.
   A list row that opens in place onto its details is the one exception: it
   grows on an ease that leaves at once and lands softly without overshoot,
@@ -232,5 +220,5 @@ columns, and space and titles group them.
   and avoid marketing verbs, slogan-style contrasts, and em dashes used as
   sentence glue.
 - Keep explanations to one short sentence, two at most, and only say what
-  the label does not: a side effect, a limit, or a warning. A page subtitle
-  is a few words. Empty states name what will show up, not how it works.
+  the label does not: a side effect, a limit, or a warning. Empty states name
+  what will show up, not how it works.
