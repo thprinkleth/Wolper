@@ -3,17 +3,13 @@
 #include <emscripten/emscripten.h>
 #include <emscripten/threading.h>
 
-#include <algorithm>
-#include <array>
 #include <atomic>
-#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <mutex>
-#include <span>
 #include <string_view>
-#include <unordered_map>
+#include "UpkReaderPool.h"
 
 // The browser's readers each run in a worker of their own (upk/web/ReaderMain.cpp), with their own memory. A host
 // worker for each (upk/web/reader-host.js) carries a call there and the answer back through that reader's mailbox,
@@ -31,7 +27,7 @@ namespace UpkTool {
             Close = 6    // Viewer: end the reader and free its memory.
         };
 
-        struct Mailbox {
+        struct alignas(16) Mailbox {
             std::atomic<std::int32_t> state{Idle};
             std::uint32_t kind = 0;
             std::uint32_t method = 0;
@@ -45,108 +41,15 @@ namespace UpkTool {
             std::atomic<std::int32_t> ready{0};
         };
 
-        // A reader answers one call at a time, so the calls are spread over two, each a module with a heap of its own.
-        // Calls that only convert what a package holds, most of a first visit's reading, go to whichever reader is
-        // free, the first last: the lookups in the tables and the search index, thousands of short calls the picture
-        // and the next conversions wait on, waited behind conversions there for seconds at a time. Lookups go to the
-        // first reader while it is free, else to any open one (every reader loads the tables and the index as it
-        // opens). Every other call goes to the first reader, so what those leave in a reader (an open package, a
-        // movie) is in one place.
-        enum class Route {
-            First,
-            Lookup,
-            Convert
-        };
-
-        struct Reader {
-            alignas(16) Mailbox box;
-            bool taken = false;
-            bool open = false;
-            bool tables = false; // The tables were opened in it (`mcts.open`).
-            // Packages to close before its next call: closing is asked of every reader, and never waits for one.
-            std::vector<std::string> closes;
-        };
-
-        // A second reader took a first visit from 30 s to 25. A third, which only converts, took it from 28.5 s to
-        // about 20 on a machine with memory to spare, but holds 1 to 1.5 GB more of a first visit's 7.5 to 9 GB; each
-        // reader holds about 2 GB while it reads a match.
+        // Each reader is a module with a heap of its own. A second took a first visit from 30 s to 25. A third, which
+        // only converts, took it from 28.5 s to about 20 on a machine with memory to spare, but holds 1 to 1.5 GB more
+        // of a first visit's 7.5 to 9 GB; each reader holds about 2 GB while it reads a match.
         constexpr std::size_t MostReaders = 2;
-        std::array<Reader, MostReaders> readers;
-        std::size_t readerCount = 1;
-        std::mutex pool;
-        std::condition_variable freed;
-        // The reader each package was last opened in by a call any reader answers, until it is closed.
-        std::unordered_map<std::string, Reader*> homes;
+        using Pool = ReaderPool<Mailbox, MostReaders>;
+        Pool readers;
         // The readers serve every open session; the last to close frees them.
+        std::mutex sessions;
         int openSessions = 0;
-
-        bool IsTableLookup(std::string_view method) {
-            return method.starts_with("mcts.") && method != "mcts.open";
-        }
-
-        Route RouteOf(std::string_view method) {
-            constexpr std::string_view Converting[] = {"mesh.preview", "anim.preview", "particle.system", "object.get", "object.extract", "texture.preview", "material.preview", "wolper.wem"};
-            if (std::ranges::find(Converting, method) != std::end(Converting)) return Route::Convert;
-            if (IsTableLookup(method) || method == "workspace.search") return Route::Lookup;
-            return Route::First;
-        }
-
-        // Under pool. For a conversion: the reader that has the call's package open, however busy, as another would
-        // read and unpack the whole package again; else another one already open and free; else one more started;
-        // else the first.
-        Reader* FreeReader(Route route, const std::string& package) {
-            Reader& first = readers[0];
-            const auto free = [](const Reader& reader) { return !reader.taken; };
-            if (route == Route::First) return free(first) ? &first : nullptr;
-            const auto all = std::span(readers).first(readerCount);
-            if (route == Route::Lookup) {
-                const auto openAndFree = std::ranges::find_if(all, [](const Reader& reader) { return reader.open && !reader.taken; });
-                return free(first) ? &first : openAndFree != all.end() ? &*openAndFree : nullptr;
-            }
-            if (const auto home = homes.find(package); home != homes.end()) return free(*home->second) ? home->second : nullptr;
-            const auto others = all.subspan(1);
-            const auto openAndFree = std::ranges::find_if(others, [](const Reader& reader) { return reader.open && !reader.taken; });
-            if (openAndFree != others.end()) return &*openAndFree;
-            const auto unopened = std::ranges::find_if(others, [](const Reader& reader) { return !reader.open && !reader.taken; });
-            if (unopened != others.end()) return &*unopened;
-            return free(first) ? &first : nullptr;
-        }
-
-        // A reader held for one caller's calls, with the packages it was asked to close meanwhile.
-        class Held {
-        public:
-            // `package` is the package a conversion reads, empty for none.
-            Held(Route route, const std::string& package) {
-                std::unique_lock lock(pool);
-                freed.wait(lock, [&] { return (reader_ = FreeReader(route, package)) != nullptr; });
-                reader_->taken = true;
-                closes_.swap(reader_->closes);
-                if (route == Route::Convert && !package.empty()) homes[package] = reader_;
-            }
-
-            ~Held() {
-                {
-                    std::scoped_lock lock(pool);
-                    reader_->taken = false;
-                }
-                freed.notify_all();
-            }
-
-            Held(const Held&) = delete;
-            Held& operator=(const Held&) = delete;
-
-            Reader& reader() const {
-                return *reader_;
-            }
-
-            const std::vector<std::string>& closes() const {
-                return closes_;
-            }
-
-        private:
-            Reader* reader_ = nullptr;
-            std::vector<std::string> closes_;
-        };
 
         void Set(Mailbox& box, State state) {
             box.state.store(state);
@@ -253,9 +156,10 @@ namespace UpkTool {
     });
 
     void StartWebReader() {
-        readerCount = static_cast<std::size_t>(ReadersFor(static_cast<int>(MostReaders)));
-        for (std::size_t reader = 0; reader < readerCount; ++reader)
-            StartReaderHost(Address(&readers[reader].box), reader == 0);
+        readers.SetCount(static_cast<std::size_t>(ReadersFor(static_cast<int>(MostReaders))));
+        const auto all = readers.Readers();
+        for (auto& reader : all)
+            StartReaderHost(Address(&reader.transport), &reader == &all.front());
     }
 
     std::filesystem::path CookedFolder() {
@@ -264,33 +168,32 @@ namespace UpkTool {
 
     // The first reader's host reports it once that reader has started.
     std::uint64_t ReaderStamp() {
-        Mailbox& box = readers[0].box;
+        Mailbox& box = readers.Readers().front().transport;
         while (!box.ready.load())
             emscripten_futex_wait(&box.ready, 0, 1000);
         return static_cast<std::uint64_t>(box.stampHigh) << 32 | box.stampLow;
     }
 
-    Session::Session(Events events) : events_(std::move(events)) {}
+    Session::Session(Events events, std::size_t) : events_(std::move(events)) {}
 
     Session::~Session() {
         if (!opened_) return;
-        std::unique_lock lock(pool);
+        std::scoped_lock lock(sessions);
         if (--openSessions > 0) return;
         // No call of this session is under way, and no other session is left to make one.
-        for (std::size_t index = 0; index < readerCount; ++index) {
-            Reader& reader = readers[index];
-            Set(reader.box, Close);
-            WaitWhile(reader.box, Close);
-            reader.open = false;
-            reader.tables = false;
-            reader.closes.clear();
-        }
-        homes.clear();
+        readers.EndAll([](Pool::Reader& reader) {
+            Set(reader.transport, Close);
+            WaitWhile(reader.transport, Close);
+        });
+    }
+
+    bool Session::CallsSideBySide() const {
+        return true;
     }
 
     void Session::Open() {
         {
-            std::scoped_lock lock(pool);
+            std::scoped_lock lock(sessions);
             ++openSessions;
         }
         if (auto reply = Send("workspace.open", {{"dir", Utf8(CookedFolder())}}); !reply.error.empty()) error_ = std::move(reply.error);
@@ -298,36 +201,10 @@ namespace UpkTool {
 
     UnparsedReply Session::Send(const char* method, const nlohmann::json& params) {
         if (!error_.empty()) return {error_, {}, {}};
-        const std::string_view name = method;
-        const std::string request = params.dump();
-        // A sound's file is no package: nothing of it stays open in a reader.
-        const auto path = name == "wolper.wem" ? params.end() : params.find("path");
-        const std::string package = path != params.end() && path->is_string() ? path->get<std::string>() : std::string();
-        if (name == "package.close") {
-            std::scoped_lock lock(pool);
-            homes.erase(package);
-            for (std::size_t index = 0; index < readerCount; ++index)
-                if (readers[index].open) readers[index].closes.push_back(request);
-            return {};
-        }
-
-        const Held held(RouteOf(name), package);
-        Reader& reader = held.reader();
-        // Only its holder opens a reader, so it reads this outside the lock.
-        if (!reader.open) {
-            auto opened = name == "workspace.open" ? Exchange(reader.box, name, request, events_) : Exchange(reader.box, "workspace.open", OpenRequest(), {});
-            if (opened.error.empty()) {
-                std::scoped_lock lock(pool);
-                reader.open = true;
-            }
-            if (name == "workspace.open" || !opened.error.empty()) return opened;
-        }
-        for (const auto& close : held.closes())
-            Exchange(reader.box, "package.close", close, {});
-        // Only its holder reads or sets this too.
-        if (IsTableLookup(name) && !reader.tables) reader.tables = Exchange(reader.box, "mcts.open", "{}", {}).error.empty();
-        auto reply = WithOut(Exchange(reader.box, name, request, events_), params);
-        if (name == "mcts.open" && reply.error.empty()) reader.tables = true;
-        return reply;
+        const auto exchange = [&](Pool::Reader& reader, std::string_view name, const std::string& request, bool asked) {
+            if (!asked) return Exchange(reader.transport, name, request, {});
+            return WithOut(Exchange(reader.transport, name, request, events_), params);
+        };
+        return readers.Call(method, params, exchange, &OpenRequest);
     }
 } // namespace UpkTool

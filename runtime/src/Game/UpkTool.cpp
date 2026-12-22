@@ -4,6 +4,7 @@
 
 #include <cstring>
 #include <exception>
+#include "UpkReaderPool.h"
 
 using Receive = void (*)(void* context, std::uint32_t part, const std::uint8_t* data, std::size_t size) noexcept;
 
@@ -65,21 +66,28 @@ namespace UpkTool {
         return wolper_upk_stamp();
     }
 
-    Session::Session(Events events) : events_(std::move(events)) {}
+    // A second reader took a first load of a match from 11 s to about 8, a third with more threads calling to about
+    // 7.5; a fourth gave nothing more. Each reads the packages the others' depend on again, so three do 17 s of
+    // reading where one does 10.
+    struct Session::Pool : ReaderPool<void*, 3> {};
+
+    Session::Session(Events events, std::size_t readers) : events_(std::move(events)), readers_(std::make_unique<Pool>()) {
+        readers_->SetCount(readers);
+    }
 
     Session::~Session() {
-        wolper_upk_close(reader_);
+        for (const auto& reader : readers_->Readers())
+            wolper_upk_close(reader.transport);
+    }
+
+    bool Session::CallsSideBySide() const {
+        return readers_->Count() > 1;
     }
 
     void Session::Open() {
-        // The reader finishes some work on threads of its own after a call or a close, so this module stays loaded.
+        // The readers finish some work on threads of their own after a call or a close, so this module stays loaded.
         HMODULE module = nullptr;
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, reinterpret_cast<LPCWSTR>(&wolper_upk_open), &module);
-        reader_ = wolper_upk_open(&ReceiveEvent, &events_);
-        if (!reader_) {
-            error_ = "The game files reader could not start.";
-            return;
-        }
         if (auto reply = Send("workspace.open", {{"dir", Utf8(CookedFolder())}}); !reply.error.empty()) error_ = std::move(reply.error);
     }
 
@@ -89,9 +97,19 @@ namespace UpkTool {
             reply.error = error_;
             return reply;
         }
+        // Only its holder starts a reader.
+        const auto exchange = [this](Pool::Reader& reader, std::string_view name, const std::string& request, bool) {
+            UnparsedReply answer;
+            if (!reader.transport) reader.transport = wolper_upk_open(&ReceiveEvent, &events_);
+            if (reader.transport) {
+                wolper_upk_call(reader.transport, name.data(), name.size(), request.data(), request.size(), &ReceiveReply, &answer);
+            } else {
+                answer.error = "The game files reader could not start.";
+            }
+            return answer;
+        };
         try {
-            const std::string request = params.dump();
-            wolper_upk_call(reader_, method, std::strlen(method), request.data(), request.size(), &ReceiveReply, &reply);
+            reply = readers_->Call(method, params, exchange, [] { return Json{{"dir", Utf8(CookedFolder())}}.dump(); });
         } catch (const std::exception& error) {
             reply.error = error.what();
         }

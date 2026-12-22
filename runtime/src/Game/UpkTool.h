@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 #include "ext/json.hpp"
@@ -34,27 +35,28 @@ namespace UpkTool {
 #ifdef __EMSCRIPTEN__
     // The browser's readers run in workers of their own: this starts their hosts, once, on the page's main thread.
     void StartWebReader();
-    // After a session's first call has returned, its calls may come from several threads at once: the browser has
-    // several readers, each with its own memory, where one reader's threads would wait on its heap's one lock.
-    inline constexpr bool CallsSideBySide = true;
-#else
-    inline constexpr bool CallsSideBySide = false;
 #endif
 
-    // One reader with the game's folder open, opened at its first call, as a caller whose answers are all kept
-    // elsewhere never needs it. One thread at a time unless CallsSideBySide; calls run on the caller's thread.
-    // Destroying it frees everything it read.
+    // The game's folder open in a reader, opened at its first call, as a caller whose answers are all kept elsewhere
+    // never needs it. One thread at a time unless CallsSideBySide; calls run on the caller's thread. Destroying it
+    // frees everything it read.
     class Session {
     public:
-        // Lines that answer no call: the reader's progress reports.
+        // Lines that answer no call: the readers' progress reports, on whichever thread is calling.
         using Events = std::function<void(const nlohmann::json& line)>;
-        explicit Session(Events events = {});
+        // `readers` side by side, three at most, each started by the first call that finds the others busy, and each
+        // with memory of its own: over a gigabyte more while a match's files are read. The browser's are the page's,
+        // however many a session asks for.
+        explicit Session(Events events = {}, std::size_t readers = 1);
         ~Session();
         Session(const Session&) = delete;
         Session& operator=(const Session&) = delete;
 
         Reply Call(const char* method, const nlohmann::json& params);
         UnparsedReply CallUnparsed(const char* method, const nlohmann::json& params);
+        // After the first call has returned, calls may come from several threads at once: there are several readers,
+        // each with its own memory, where one reader's threads would wait on its heap's one lock.
+        [[nodiscard]] bool CallsSideBySide() const;
         [[nodiscard]] bool Opened() const {
             return opened_;
         }
@@ -68,7 +70,10 @@ namespace UpkTool {
         UnparsedReply Send(const char* method, const nlohmann::json& params);
 
         Events events_;
-        void* reader_ = nullptr;
+#ifndef __EMSCRIPTEN__
+        struct Pool;
+        std::unique_ptr<Pool> readers_;
+#endif
         std::string error_;
         bool opened_ = false;
     };
