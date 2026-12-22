@@ -151,13 +151,16 @@ namespace {
         g_gamepadButtons.store(buttons, std::memory_order_release);
     }
 
-    std::string KeyName(const int code) {
-        const UINT scanCode = MapVirtualKeyW(static_cast<UINT>(code), MAPVK_VK_TO_VSC);
-        char name[64]{};
-        if (GetKeyNameTextA(static_cast<LONG>(scanCode << 16), name, static_cast<int>(sizeof(name))) > 0) {
-            return name;
-        }
-        return "VK " + std::to_string(code);
+    // What the key writes on the player's layout, in capitals.
+    std::string CharacterOf(const int code) {
+        // The top bit marks an accent that waits for its letter.
+        const UINT character = MapVirtualKeyW(static_cast<UINT>(code), MAPVK_VK_TO_CHAR) & 0xFFFF;
+        if (character <= L' ') return {};
+        wchar_t letter[] = {static_cast<wchar_t>(character), L'\0'};
+        CharUpperW(letter);
+        char name[8]{};
+        WideCharToMultiByte(CP_UTF8, 0, letter, -1, name, static_cast<int>(sizeof(name)), nullptr, nullptr);
+        return name;
     }
 
     bool KeyDown(const int code) {
@@ -222,51 +225,9 @@ namespace {
         g_gamepadButtons.store(static_cast<std::uint32_t>(read & ~(1 << 30)), std::memory_order_release);
     }
 
-    std::string KeyName(const int code) {
+    std::string CharacterOf(const int code) {
         if ((code >= '0' && code <= '9') || (code >= 'A' && code <= 'Z')) return std::string(1, static_cast<char>(code));
-        if (code >= 0x70 && code <= 0x87) return "F" + std::to_string(code - 0x6F);
-        if (code >= 0x60 && code <= 0x69) return "Num " + std::to_string(code - 0x60);
         switch (code) {
-            case 0x08:
-                return "Backspace";
-            case 0x09:
-                return "Tab";
-            case 0x0D:
-                return "Enter";
-            case 0x10:
-                return "Shift";
-            case 0x11:
-                return "Ctrl";
-            case 0x12:
-                return "Alt";
-            case 0x13:
-                return "Pause";
-            case 0x14:
-                return "Caps Lock";
-            case 0x1B:
-                return "Esc";
-            case 0x20:
-                return "Space";
-            case 0x21:
-                return "Page Up";
-            case 0x22:
-                return "Page Down";
-            case 0x23:
-                return "End";
-            case 0x24:
-                return "Home";
-            case 0x25:
-                return "Left";
-            case 0x26:
-                return "Up";
-            case 0x27:
-                return "Right";
-            case 0x28:
-                return "Down";
-            case 0x2D:
-                return "Insert";
-            case 0x2E:
-                return "Delete";
             case 0xBA:
                 return ";";
             case 0xBB:
@@ -290,7 +251,7 @@ namespace {
             case 0xDE:
                 return "'";
             default:
-                return "VK " + std::to_string(code);
+                return {};
         }
     }
 
@@ -299,6 +260,29 @@ namespace {
         return g_down[code].load();
     }
 #endif
+
+    struct NamedKey {
+        int code;
+        const char* name;
+    };
+
+    // Windows names keys in its own language and at length, such as
+    // "8 (ZEHNERTASTATUR)", which no keycap has room for.
+    constexpr NamedKey kNamedKeys[] = {
+        {0x08, "Backspace"}, {0x09, "Tab"},        {0x0D, "Enter"},       {0x10, "Shift"},     {0x11, "Ctrl"},       {0x12, "Alt"},      {0x13, "Pause"},     {0x14, "Caps Lock"}, {0x1B, "Esc"},      {0x20, "Space"},    {0x21, "Page up"},    {0x22, "Page down"},  {0x23, "End"},   {0x24, "Home"},  {0x25, "Left"},
+        {0x26, "Up"},        {0x27, "Right"},      {0x28, "Down"},        {0x2C, "Print"},     {0x2D, "Insert"},     {0x2E, "Delete"},   {0x5B, "Left Win"},  {0x5C, "Right Win"}, {0x5D, "Menu"},     {0x6A, "Num *"},    {0x6B, "Num +"},      {0x6D, "Num -"},      {0x6E, "Num ."}, {0x6F, "Num /"}, {0x90, "Num Lock"},
+        {0x91, "Scroll"},    {0xA0, "Left Shift"}, {0xA1, "Right Shift"}, {0xA2, "Left Ctrl"}, {0xA3, "Right Ctrl"}, {0xA4, "Left Alt"}, {0xA5, "Right Alt"}, {0xAD, "Mute"},      {0xAE, "Volume -"}, {0xAF, "Volume +"}, {0xB0, "Next track"}, {0xB1, "Last track"}, {0xB2, "Stop"},  {0xB3, "Play"},
+    };
+
+    std::string KeyName(const int code) {
+        for (const NamedKey& key : kNamedKeys) {
+            if (key.code == code) return key.name;
+        }
+        if (code >= 0x70 && code <= 0x87) return "F" + std::to_string(code - 0x6F);
+        if (code >= 0x60 && code <= 0x69) return "Num " + std::to_string(code - 0x60);
+        const std::string character = CharacterOf(code);
+        return character.empty() ? "Key " + std::to_string(code) : character;
+    }
 
     void EnsureGamepad() {
         if (g_gamepadStale.load(std::memory_order_acquire) && g_gamepadStale.exchange(false, std::memory_order_acq_rel)) PollGamepad();

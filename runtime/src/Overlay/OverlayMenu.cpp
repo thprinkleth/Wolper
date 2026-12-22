@@ -108,8 +108,8 @@ namespace {
         ImVec2 targetSize;
         ImVec2 targetPosition;
         if (IsZoomed(size, display)) {
-            targetSize = g_zoom.hasRestore ? g_zoom.restoreSize : DefaultMenuSize(display);
-            targetPosition = g_zoom.hasRestore ? g_zoom.restorePosition : ImVec2(std::floor((display.x - targetSize.x) * 0.5f), std::floor((display.y - targetSize.y) * 0.5f));
+            targetSize = g_zoom.hasRestore ? ImMin(g_zoom.restoreSize, ZoomedMenuSize(display)) : DefaultMenuSize(display);
+            targetPosition = g_zoom.hasRestore ? ImClamp(g_zoom.restorePosition, ImVec2(0.0f, 0.0f), display - targetSize) : ImVec2(std::floor((display.x - targetSize.x) * 0.5f), std::floor((display.y - targetSize.y) * 0.5f));
             g_zoom.hasRestore = false;
         } else {
             g_zoom.restorePosition = position;
@@ -144,11 +144,23 @@ namespace {
         ImGui::SetNextWindowSize(ImVec2(std::round(g_zoom.rect[2]), std::round(g_zoom.rect[3])));
     }
 
-    // The place saved in imgui.ini can lie off a smaller screen than the one
-    // it was saved on, and ImGui keeps only a sliver of a window on screen, so
-    // the menu opens wholly on screen. Call before its Begin.
-    void KeepMenuOnScreen(const ImVec2& display) {
+    // The size the player gave the menu and the one the screen has room for.
+    struct ScreenFit {
+        ImVec2 wanted;
+        ImVec2 fitted;
+    };
+
+    ScreenFit g_screenFit;
+
+    // A larger interface or a smaller screen can leave less room than the menu
+    // takes. It then shrinks to fit, and grows back to the size the player gave
+    // it once there is room again. The place saved in imgui.ini can lie off the
+    // screen as well, so the menu opens wholly on it. Call before its Begin.
+    void KeepMenuOnScreen(const ImVec2& display, const bool opening) {
         if (display.x <= 32.0f || display.y <= 32.0f) return;
+        // While something is held, such as the interface size or the menu's own
+        // edge, the menu stays as it is under the pointer.
+        if (!opening && (g_zoom.gliding || ImGui::GetActiveID() != 0)) return;
         ImVec2 position;
         ImVec2 size;
         if (const ImGuiWindow* window = ImGui::FindWindowByName(BuildConfig::MenuWindowId)) {
@@ -161,11 +173,29 @@ namespace {
             return;
         }
         if (size.x <= 0.0f || size.y <= 0.0f) return;
-        const ImVec2 fitted((std::min)(size.x, display.x - 32.0f), (std::min)(size.y, display.y - 32.0f));
-        const ImVec2 placed(std::clamp(position.x, 0.0f, display.x - fitted.x), std::clamp(position.y, 0.0f, display.y - fitted.y));
-        if (fitted.x == size.x && fitted.y == size.y && placed.x == position.x && placed.y == position.y) return;
-        ImGui::SetNextWindowPos(placed);
-        ImGui::SetNextWindowSize(fitted);
+        const ImVec2 room(std::floor(display.x - 32.0f), std::floor(display.y - 32.0f));
+        if (size != g_screenFit.fitted) {
+            g_screenFit.wanted = size;
+            // The place saved is the fitted one, so a side that takes all the
+            // room may have been cut.
+            if (size.x >= room.x) g_screenFit.wanted.x = (std::max)(size.x, kDefaultMenuSize.x);
+            if (size.y >= room.y) g_screenFit.wanted.y = (std::max)(size.y, kDefaultMenuSize.y);
+        }
+        const ImVec2 fitted = ImMin(g_screenFit.wanted, room);
+        g_screenFit.fitted = fitted;
+        // Centred where it takes all the room there is.
+        const auto place = [](const float at, const float before, const float wanted, const float now, const float room) {
+            const float moved = now < wanted ? (room - now) * 0.5f : at + (before - now) * 0.5f;
+            return std::floor(std::clamp(moved, 0.0f, room - now));
+        };
+        const ImVec2 placed(place(position.x, size.x, g_screenFit.wanted.x, fitted.x, display.x), place(position.y, size.y, g_screenFit.wanted.y, fitted.y, display.y));
+        if (opening) {
+            g_zoom.gliding = false;
+            ImGui::SetNextWindowPos(placed);
+            ImGui::SetNextWindowSize(fitted);
+        } else if (fitted != size) {
+            GlideTo(position, size, placed, fitted);
+        }
     }
 
     // The Wolper mark and name at the left of the toolbar, and the line that
@@ -381,7 +411,7 @@ namespace {
         ImGui::SetNextWindowSize(DefaultMenuSize(displaySize), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSizeConstraints(minimumSize, ImVec2(10000.0f, 10000.0f));
         ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
-        if (opening) KeepMenuOnScreen(displaySize);
+        KeepMenuOnScreen(displaySize, opening);
         ApplyZoomGlide();
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));

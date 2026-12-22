@@ -242,6 +242,7 @@ set(WOLPER_RUNTIME_COMMON_SOURCES
     "${WOLPER_RUNTIME_ROOT}/src/Input/PlayStationGamepad.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/FirstLoadNotice.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/HudCard.cpp"
+    "${WOLPER_RUNTIME_ROOT}/src/Overlay/KeyMap.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/MenuSearch.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/OverlayInput.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/OverlayMenu.cpp"

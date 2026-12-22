@@ -33,10 +33,6 @@ namespace ProductUiSupport {
         void* previousUserData_ = nullptr;
     };
 
-    inline void KeybindRow(const char* label, const char* id, int& value) {
-        UiWidgets::KeybindRow(label, id, value);
-    }
-
     inline std::uint32_t RebindResult() {
         return ProductExtension::Rendered | (UiWidgets::IsHotkeyRebinding() ? ProductExtension::Rebinding : 0u);
     }

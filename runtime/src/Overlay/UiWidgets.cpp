@@ -12,6 +12,7 @@
 #include "ext/imgui/imgui.h"
 #include "ext/imgui/imgui_internal.h"
 #include "src/Input/InputBinding.h"
+#include "src/Overlay/KeyMap.h"
 #include "src/Overlay/MenuSearch.h"
 #include "src/Overlay/OverlayMenuTheme.h"
 #include "src/Overlay/UiColor.h"
@@ -627,13 +628,14 @@ namespace {
         return 0;
     }
 
+    constexpr float kKeycapDepth = 3.0f;
+
     // A keycap: a face over a darker lower edge. `sink` lowers the face onto
     // the edge while the key is pressed. Returns the face.
     ImRect DrawKeycap(ImDrawList* draw, const ImVec2 minimum, const ImVec2 maximum, const ImU32 face, const float sink) {
-        constexpr float depth = 3.0f;
         constexpr float rounding = Metrics::ControlRounding;
-        draw->AddRectFilled(ImVec2(minimum.x, minimum.y + depth), maximum, Col(Palette::KeyEdge), rounding);
-        const ImRect faceRect(ImVec2(minimum.x, minimum.y + sink), ImVec2(maximum.x, maximum.y - depth + sink));
+        draw->AddRectFilled(ImVec2(minimum.x, minimum.y + kKeycapDepth), maximum, Col(Palette::KeyEdge), rounding);
+        const ImRect faceRect(ImVec2(minimum.x, minimum.y + sink), ImVec2(maximum.x, maximum.y - kKeycapDepth + sink));
         draw->AddRectFilled(faceRect.Min, faceRect.Max, Col(face), rounding);
         return faceRect;
     }
@@ -2776,7 +2778,10 @@ namespace UiWidgets {
             ImGuiID id = 0;
             bool onRing = false;
             float amount = 0.0f;
+            // In screen pixels, as is the way that takes the amount from one
+            // end to the other.
             ImVec2 pressedAt;
+            float travel = 1.0f;
         };
 
         DialTurn g_dialTurn;
@@ -2788,11 +2793,15 @@ namespace UiWidgets {
             const ImVec2 mouse = ImGui::GetIO().MousePos;
             const bool activated = ImGui::IsItemActivated();
             const float distance = Distance(mouse, center);
-            if (activated) g_dialTurn = {id, distance > radius * 0.72f, *amount, mouse};
-            if (g_dialTurn.id != id) return;
+            const float scale = ImGui::GetIO().DisplayFramebufferScale.x;
+            ImVec2 pointer;
+            const bool moved = UiScale::PointerMove(pointer);
+            if (activated) g_dialTurn = {id, distance > radius * 0.72f, *amount, moved ? pointer : ImVec2(std::round(mouse.x * scale), std::round(mouse.y * scale)), FontSize() * 12.0f * scale};
+            // The size's dial zooms the menu, itself included, under a
+            // pointer that holds still.
+            if (g_dialTurn.id != id || (!activated && !moved)) return;
             if (!g_dialTurn.onRing) {
-                const ImVec2 moved(mouse.x - g_dialTurn.pressedAt.x, mouse.y - g_dialTurn.pressedAt.y);
-                *amount = Clamp01(g_dialTurn.amount + (moved.x - moved.y) / (FontSize() * 12.0f));
+                if (moved) *amount = Clamp01(g_dialTurn.amount + ((pointer.x - g_dialTurn.pressedAt.x) - (pointer.y - g_dialTurn.pressedAt.y)) / g_dialTurn.travel);
                 return;
             }
             // Near the middle a small move would swing the arc right around.
@@ -3122,9 +3131,15 @@ namespace UiWidgets {
         g_hotkeyAction = label;
         const bool changed = HotkeyButton("##key", value, capWidth, kind);
         g_hotkeyAction = nullptr;
-        if (named) ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), FontSize(), ImVec2(origin.x + indent, origin.y + std::floor((height - labelHeight) * 0.5f)), Col(value == InputBinding::Unbound ? Palette::TextMuted : Palette::Text), label, nullptr, wrap);
+        // Level with the letters on the key, whose face ends above its edge.
+        const float faceHeight = capHeight - kKeycapDepth;
+        const float labelTop = labelHeight > capHeight ? origin.y : cap.y + std::floor((faceHeight - labelHeight) * 0.5f);
+        if (named) ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), FontSize(), ImVec2(origin.x + indent, labelTop), Col(value == InputBinding::Unbound ? Palette::TextMuted : Palette::Text), label, nullptr, wrap);
         const ImRect bounds(origin, ImVec2(origin.x + width, origin.y + height));
-        if (help && *help && ImGui::IsWindowHovered() && bounds.Contains(ImGui::GetIO().MousePos)) Tooltip(help);
+        const bool pointed = ImGui::IsWindowHovered() && bounds.Contains(ImGui::GetIO().MousePos);
+        if (help && *help && pointed) Tooltip(help);
+        const float labelWidth = (std::min)(wrap, TextWidth(ImGui::GetFont(), FontSize(), label));
+        KeyMap::Add(value, label, pointed, ImVec2(std::round(origin.x + indent + labelWidth + FontSize() * 0.7f), std::round(labelTop + FontSize() * 0.5f) + 1.0f));
         FinishRow();
         ImGui::PopID();
         return changed;
