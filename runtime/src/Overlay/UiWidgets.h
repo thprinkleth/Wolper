@@ -5,9 +5,9 @@
 #include "ext/imgui/imgui.h"
 
 // Every menu page is built from these pieces; docs/overlay-ui.md describes
-// how they fit together. A page is a PageHeader followed by sections: rounded
-// lists of rows, each row a label, an optional "?" that explains it, and one
-// control on the right.
+// how they fit together. A page is a PageHeader, which stands in the menu's
+// toolbar, and under it what the page is about, on one grid: large dials for
+// the few settings that matter most and groups of small rings for the rest.
 namespace UiWidgets {
     inline constexpr float kHotkeyButtonWidth = 150.0f;
 
@@ -41,14 +41,48 @@ namespace UiWidgets {
 
     ImU32 ToneColor(Tone tone);
 
-    // Page scaffolding. Every product tab opens with a PageHeader: a large
-    // title, a sentence about the page, and on the right either the product's
-    // master switch or a choice between the page's views.
-    bool PageHeader(const char* title, const char* subtitle, bool* enabled = nullptr, const char* enabledHelp = nullptr, bool canToggle = true);
-    // Returns true when a different view is chosen. Once the header scrolls
-    // away, the toolbar title names the view and opens a menu of the views;
-    // a view chosen there keeps the page scrolled so the menu stays.
+    // Every page opens with a PageHeader. It stands in the menu's toolbar, so
+    // it stays while the page scrolls: the product's master switch as a ring
+    // where it has one, the title, and the page's views as words, or as a
+    // menu where they don't fit. Returns true when the switch was flipped or
+    // another view chosen. `help` shows over the switch.
+    bool PageHeader(const char* title, bool* enabled = nullptr, const char* help = nullptr, bool canToggle = true);
+    bool PageHeader(const char* title, const char* const* views, int viewCount, int* view, bool* enabled = nullptr, const char* help = nullptr, bool canToggle = true);
+    // Pages that still name a sentence about themselves, which no longer shows.
+    bool PageHeader(const char* title, const char* subtitle, bool* enabled = nullptr, const char* help = nullptr, bool canToggle = true);
     bool PageHeader(const char* title, const char* subtitle, const char* const* views, int viewCount, int* view);
+    // Where the header starts in the toolbar, from the menu window's left
+    // edge. The menu sets it in its own window before it draws a page.
+    void SetToolbarLeft(float left);
+
+    // ---- The page's grid ------------------------------------------------
+    // How tall content that starts here can be for the page to end above the
+    // dock without scrolling.
+    float PageRoom();
+    // The columns a page of this width has, at most `most`.
+    struct Grid {
+        int columns = 1;
+        float column = 0.0f;
+        float gap = 0.0f;
+        // The width of `count` columns side by side.
+        float Span(int count) const {
+            return column * static_cast<float>(count) + gap * static_cast<float>(count - 1);
+        }
+    };
+    // A column is at least `narrowest` wide, or as wide as settings with long
+    // names need for zero.
+    Grid PageGrid(int most = 4, float narrowest = 0.0f);
+    // Lays out what comes between them in `width` from `position` on, as if
+    // the page were that narrow. EndRegion puts the cursor back where it was
+    // and returns the content's bottom edge on screen.
+    void BeginRegion(const ImVec2& position, float width);
+    float EndRegion();
+    // Between them every BeginRings group goes whole into the grid's column
+    // that is shortest so far, so groups of different lengths leave no holes.
+    // Groups other modules draw in the same window find their place too.
+    void BeginGroups(int most = 4, float narrowest = 0.0f);
+    void EndGroups();
+
     // The menu's search reads every page's rows and opens the page and view a
     // chosen one is on. PageHeader tells it a page's views. A page that
     // switches views another way names them here before it draws them; true
@@ -60,12 +94,6 @@ namespace UiWidgets {
     // Puts back a view that was shown only to be read. ProductUiSupport calls
     // it as a page ends.
     void EndSearchRead();
-    // How far the toolbar title has faded in at a page scroll.
-    float ToolbarTitleReveal(float scroll);
-    // True when the current page drew its own toolbar title this frame, so
-    // the menu leaves out the page name. The menu calls it once per frame
-    // after the page, and it clears the mark.
-    bool TakeToolbarTitle();
 
     // A section is a rounded list. Rows inside it are separated by hairlines;
     // the optional title is the list's first line, with an optional "?" that
@@ -81,6 +109,10 @@ namespace UiWidgets {
     void SectionHeader(const char* text, const char* info = nullptr);
     // Small title for a group of controls inside a block or card.
     void SubHeader(const char* text);
+    // The same title on a line as tall as a small button. With `actionsWidth`
+    // it leaves the cursor where small buttons that wide end the line.
+    void TitleLine(const char* text, float actionsWidth = 0.0f);
+    float TitleLineHeight();
     // Wrapped secondary text. Inside a section it becomes a row of its own.
     void Caption(const char* text);
     // A small "?" that shows `description` on hover, for text-only lines that
@@ -97,9 +129,13 @@ namespace UiWidgets {
     // A status: a tone dot, the text, and an optional muted detail. Inside a
     // section it is a row. Set `pulse` only while work is in progress.
     void StatusLine(Tone tone, const char* text, const char* detail = nullptr, bool pulse = false);
-    // Banner for empty, locked, and warning states: a tone icon, a title, and
-    // a wrapped body on a faintly tinted surface.
+    // A warning or a locked state above the content it is about: a tone icon,
+    // a title and a wrapped body.
     void Notice(Tone tone, const char* title, const char* body);
+    // What a page or a list says while it has nothing to show, in the middle
+    // of `size`; zero takes the width and the page's height that are left.
+    // Returns true when its button, where it has one, is clicked.
+    bool EmptyState(const char* title, const char* body, const char* action = nullptr, const ImVec2& size = ImVec2(0.0f, 0.0f));
     // Rounded surface in the list material for content that is not rows. A
     // zero height grows with the content; a non-zero accent tints it.
     bool BeginCard(const char* id, const ImVec2& size = ImVec2(0.0f, 0.0f), ImU32 accent = 0, ImGuiWindowFlags flags = 0);
@@ -125,8 +161,9 @@ namespace UiWidgets {
     bool ToggleSwitch(const char* strId, bool* value);
     bool Button(const char* label, const ImVec2& size = ImVec2(0.0f, 0.0f), ButtonKind kind = ButtonKind::Secondary);
     bool SmallButton(const char* label);
-    // Width of a Button with this label at its natural size, for lining
+    // Width of a button with this label at its natural size, for lining
     // buttons up against the right edge.
+    float SmallButtonWidth(const char* label);
     float ButtonWidth(const char* label, ButtonKind kind = ButtonKind::Secondary);
     bool IconButton(const char* strId, Icon icon, const char* tooltip = nullptr, ButtonKind kind = ButtonKind::Secondary);
     // An icon button's glyph alone, as large as in a button `size` wide.
@@ -225,14 +262,24 @@ namespace UiWidgets {
     // A choice with a picker of its own: `chosen` of `count` parts is lit, or
     // none for -1. Returns true when clicked, to open the picker.
     bool RingButton(const char* strId, const char* label, const char* value, int count, int chosen, const char* help = nullptr);
+    // A disc in the colour itself, which opens a picker.
+    bool RingColor(const char* strId, const char* label, float* color, bool alpha, const char* help = nullptr);
+    // A key and what it does. The keycaps of a group are one width, so the
+    // names after them line up.
+    bool RingKey(const char* strId, const char* label, int& value, const char* help = nullptr, HotkeyKind kind = HotkeyKind::Feature);
+    // Something to read among rings, not to set: a muted name and its value,
+    // in one column with those of the facts around it.
+    void RingFact(const char* label, const char* value, const char* help = nullptr, ImU32 valueColor = 0);
     // How far in the rings that depend on the one above them stand.
     float RingIndent();
 
-    // Every dial takes the same room, so a row of them lines up.
+    // The dials between them stand side by side, spread over the width that
+    // is left as far as they reach well, and in more rows where `count` of
+    // them don't fit. They start at the left unless `centered`.
+    void BeginDials(int count, bool centered = false);
+    void EndDials();
+    // The room one dial takes, which is the same for all of a row.
     ImVec2 DialSize();
-    // Moves the cursor to where a row of `count` dials `gap` apart starts to
-    // stand in the middle of the width that is left.
-    void CenterDials(int count, float gap);
     bool DialSwitch(const char* label, TileIconFn icon, int iconValue, bool* value, const char* help = nullptr);
     // `icon` draws the chosen option, named by its index.
     bool DialChoice(const char* strId, const char* label, TileIconFn icon, const Segment* choices, int count, int* selected, const char* help = nullptr);
@@ -241,13 +288,15 @@ namespace UiWidgets {
     bool DialButton(const char* label, TileIconFn icon, int iconValue, const char* help = nullptr, bool enabled = true);
     // What stands in a dial that is one of a few exclusive choices: a number
     // with its unit on a second line, or an icon where there is none, inside
-    // an arc filled to `amount` from 0 to 1. The detail goes under the title.
+    // an arc filled to `amount` from 0 to 1. A dial for a colour is a disc in
+    // that colour instead. The detail goes under the title.
     struct DialContent {
         const char* text = nullptr;
         float amount = 0.0f;
         TileIconFn icon = nullptr;
         int iconValue = 0;
         const char* detail = nullptr;
+        ImU32 color = 0;
     };
     // The description shows on hover. Returns true when chosen while not
     // selected.
@@ -256,10 +305,6 @@ namespace UiWidgets {
     // A choice of one from a few words side by side, each with a small ring.
     bool RingWords(const char* strId, const char* const* labels, int count, int* selected);
     float RingWordsWidth(const char* const* labels, int count);
-
-    // A page's title with its views as words beside it, for a page without
-    // lists. It follows the search and the toolbar as PageHeader does.
-    bool ViewHeader(const char* title, const char* const* views, int viewCount, int* view);
 
     // A whole as a ring split into parts, clockwise from the top. `lit` is
     // the part that stands out, or -1 for none.

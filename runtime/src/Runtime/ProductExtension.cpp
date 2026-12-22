@@ -382,9 +382,8 @@ namespace ProductExtension {
         return tabs;
     }
 
-    bool RenderTab(int tabId, ImGuiContext* context, int accent, bool* widePage) {
+    bool RenderTab(int tabId, ImGuiContext* context, int accent) {
         bool rendered = false;
-        *widePage = false;
         ForEachReady([&](const ProductExtensionApi& api) {
             if (api.tabId != tabId || rendered || !api.renderTab) return;
             ImGuiMemAllocFunc alloc = nullptr;
@@ -393,7 +392,6 @@ namespace ProductExtension {
             ImGui::GetAllocatorFunctions(&alloc, &free, &userData);
             const std::uint32_t result = api.renderTab(context, accent, alloc, free, userData);
             rendered = (result & Rendered) != 0;
-            *widePage = (result & WidePage) != 0;
             if ((result & CloseMenu) != 0) {
                 overlayState.menuOpen.store(false, std::memory_order_release);
             }

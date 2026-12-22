@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <set>
+#include <cstdio>
 #include <vector>
 
 #include "ext/imgui/imgui.h"
@@ -22,8 +22,6 @@ namespace OverlayMenuSections {
     using UiColor::ScaleAlpha;
 
     namespace {
-        std::set<int> g_widePages;
-
         constexpr int kDockCapacity = 24;
         // Keybinds and Appearance follow the product pages and keep their
         // places; only product pages can be dragged to a new one.
@@ -192,15 +190,6 @@ namespace OverlayMenuSections {
                 break;
             }
         }
-    }
-
-    const char* SectionName(const int section) {
-        if (section == MenuSection::Keybinds) return "Keybinds";
-        if (section == MenuSection::Appearance) return "Appearance";
-        for (const ProductExtension::Tab& tab : ProductExtension::Tabs()) {
-            if (tab.id == section) return tab.label;
-        }
-        return "";
     }
 
     int FirstSection() {
@@ -625,13 +614,7 @@ namespace OverlayMenuSections {
     }
 
     void RenderSection(const int section) {
-        bool widePage = false;
-        const bool rendered = ProductExtension::RenderTab(section, ImGui::GetCurrentContext(), overlayState.uiAccent, &widePage);
-        if (widePage)
-            g_widePages.insert(section);
-        else
-            g_widePages.erase(section);
-        if (rendered) return;
+        if (ProductExtension::RenderTab(section, ImGui::GetCurrentContext(), overlayState.uiAccent)) return;
         if (section == MenuSection::Keybinds) {
             RenderKeybindsSection();
         } else if (section == MenuSection::Appearance) {
@@ -648,8 +631,7 @@ namespace OverlayMenuSections {
             const bool open = overlayState.menuOpen.load(std::memory_order_acquire);
             const bool rebinding = g_productExtensionRebinding;
             g_productExtensionRebinding = false;
-            bool widePage = false;
-            const bool rendered = ProductExtension::RenderTab(section, ImGui::GetCurrentContext(), overlayState.uiAccent, &widePage);
+            const bool rendered = ProductExtension::RenderTab(section, ImGui::GetCurrentContext(), overlayState.uiAccent);
             if (!rendered && section == MenuSection::Keybinds) RenderKeybindsSection();
             if (!rendered && section == MenuSection::Appearance) RenderAppearanceSection();
             const bool waiting = g_productExtensionRebinding;
@@ -667,10 +649,6 @@ namespace OverlayMenuSections {
         const bool waiting = RenderSectionOutOfSight(section);
         g_productExtensionRebinding = g_productExtensionRebinding || waiting;
         return IsRebinding();
-    }
-
-    bool WantsWidePage(const int section) {
-        return g_widePages.contains(section);
     }
 
     bool IsRebinding() {

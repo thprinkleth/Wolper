@@ -15,8 +15,6 @@ namespace OverlayMenuSections {
     int RenderDock(int section, ImVec2 areaMinimum, ImVec2 areaMaximum);
     // The dock's first page in the player's order.
     int FirstSection();
-    // Name of a page as the dock shows it.
-    const char* SectionName(int section);
 
     void DrawRailGlyph(ImDrawList* drawList, ImVec2 center, float size, int glyph, ImU32 color);
 
@@ -40,7 +38,5 @@ namespace OverlayMenuSections {
     // key that control waits for counts as the menu waiting for one. Returns
     // whether the menu does.
     bool RenderSectionForResult(int section);
-    // Whether the page asked for the wide menu when it last rendered.
-    bool WantsWidePage(int section);
     bool IsRebinding();
 } // namespace OverlayMenuSections

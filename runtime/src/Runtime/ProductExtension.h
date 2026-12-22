@@ -103,9 +103,6 @@ namespace ProductExtension {
     inline constexpr std::uint32_t Rendered = 1u << 0;
     inline constexpr std::uint32_t Rebinding = 1u << 1;
     inline constexpr std::uint32_t CloseMenu = 1u << 2;
-    // The tab lays out in columns: the menu widens while it shows. A host that
-    // does not know this bit keeps its normal width, so it needs no new version.
-    inline constexpr std::uint32_t WidePage = 1u << 3;
 
     struct Tab {
         int id;
@@ -137,7 +134,7 @@ namespace ProductExtension {
     bool HandleWndProc(UINT message, WPARAM wParam, LPARAM lParam);
 
     std::vector<Tab> Tabs();
-    bool RenderTab(int tabId, ImGuiContext* context, int accent, bool* widePage);
+    bool RenderTab(int tabId, ImGuiContext* context, int accent);
     bool RenderKeybinds(ImGuiContext* context, int accent, bool* rebinding);
     bool ShouldRenderOverlays();
     bool ShouldCaptureInput();
