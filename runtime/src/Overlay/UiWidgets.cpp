@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <numbers>
+#include <span>
 #include <string>
 #include <unordered_map>
 
@@ -1022,10 +1023,16 @@ namespace UiWidgets {
 
     namespace {
         struct HeaderViews {
-            const char* const* labels = nullptr;
-            int count = 0;
+            std::span<const HeaderView> list;
             int* selected = nullptr;
         };
+
+        constexpr int kMostHeaderViews = 16;
+
+        // How far a line that sets a group of views apart stands from them.
+        float HeaderGroupGap() {
+            return std::round(FontSize() * 0.65f);
+        }
 
         void DrawChevronDown(ImDrawList* draw, const ImVec2 center, const float size, const ImU32 color) {
             const ImVec2 points[] = {
@@ -1050,14 +1057,21 @@ namespace UiWidgets {
             const float rowHeight = ImGui::GetFrameHeight() + 6.0f;
             const float checkColumn = std::round(FontSize() * 1.6f);
             float labelWidth = 0.0f;
-            for (int index = 0; index < views.count; ++index)
-                labelWidth = (std::max)(labelWidth, TextWidth(OverlayMenuTheme::StrongFont(), FontSize(), views.labels[index]));
+            for (const HeaderView& view : views.list)
+                labelWidth = (std::max)(labelWidth, TextWidth(OverlayMenuTheme::StrongFont(), FontSize(), view.label));
             const float rowWidth = std::ceil(checkColumn + labelWidth + FontSize() * 1.5f);
 
             bool changed = false;
             ImDrawList* draw = ImGui::GetWindowDrawList();
-            for (int index = 0; index < views.count; ++index) {
+            for (int index = 0; index < static_cast<int>(views.list.size()); ++index) {
+                const HeaderView& view = views.list[index];
+                if (view.startsGroup) {
+                    const ImVec2 at = ImGui::GetCursorScreenPos();
+                    draw->AddLine(ImVec2(at.x + 6.0f, at.y + 4.5f), ImVec2(at.x + rowWidth - 6.0f, at.y + 4.5f), Col(Palette::Border), 1.0f);
+                    ImGui::Dummy(ImVec2(rowWidth, 9.0f));
+                }
                 ImGui::PushID(index);
+                ImGui::BeginDisabled(!view.enabled);
                 const ImVec2 position = ImGui::GetCursorScreenPos();
                 const bool pressed = ImGui::InvisibleButton("##view", ImVec2(rowWidth, rowHeight));
                 const bool hovered = ImGui::IsItemHovered();
@@ -1066,12 +1080,13 @@ namespace UiWidgets {
                 if (hovered) draw->AddRectFilled(position, ImVec2(position.x + rowWidth, position.y + rowHeight), Col(Palette::FillHover), Metrics::ControlRounding);
                 if (chosen) DrawCheck(draw, ImVec2(position.x + checkColumn * 0.55f, position.y + rowHeight * 0.5f), FontSize() * 0.7f, AccentBrightColor(), 2.0f);
                 ImFont* font = chosen ? OverlayMenuTheme::StrongFont() : ImGui::GetFont();
-                draw->AddText(font, FontSize(), Floor(ImVec2(position.x + checkColumn, position.y + (rowHeight - FontSize()) * 0.5f)), Col(Palette::Text), views.labels[index]);
+                draw->AddText(font, FontSize(), Floor(ImVec2(position.x + checkColumn, position.y + (rowHeight - FontSize()) * 0.5f)), Col(Palette::Text), view.label);
                 if (pressed) {
                     changed = !chosen;
                     *views.selected = index;
                     ImGui::CloseCurrentPopup();
                 }
+                ImGui::EndDisabled();
                 ImGui::PopID();
             }
             ImGui::PopStyleVar();
@@ -1094,10 +1109,18 @@ namespace UiWidgets {
             ImFont* strong = OverlayMenuTheme::StrongFont();
             const ImVec2 origin = ImGui::GetCursorScreenPos();
             float x = 0.0f;
-            for (int index = 0; index < views.count; ++index) {
-                const float width = std::ceil(TextWidth(strong, fontSize, views.labels[index])) + padding * 2.0f;
+            for (int index = 0; index < static_cast<int>(views.list.size()); ++index) {
+                const HeaderView& view = views.list[index];
+                if (view.startsGroup) {
+                    const float gap = HeaderGroupGap();
+                    const float line = std::floor(origin.x + x + gap) + 0.5f;
+                    if (draw) ImGui::GetWindowDrawList()->AddLine(ImVec2(line, origin.y + std::round(height * 0.3f)), ImVec2(line, origin.y + std::round(height * 0.78f)), Col(Palette::Border), 1.0f);
+                    x += gap * 2.0f;
+                }
+                const float width = std::ceil(TextWidth(strong, fontSize, view.label)) + padding * 2.0f;
                 if (draw) {
                     ImGui::PushID(index);
+                    ImGui::BeginDisabled(!view.enabled);
                     ImGui::SetCursorScreenPos(ImVec2(origin.x + x, origin.y));
                     const ImGuiID id = ImGui::GetID("##view");
                     const bool pressed = ImGui::InvisibleButton("##view", ImVec2(width, height));
@@ -1110,8 +1133,9 @@ namespace UiWidgets {
                         UiFeedback::Play(UiFeedback::Sound::Click);
                     }
                     // A little low, so the words stand on the title's line.
-                    ImGui::GetWindowDrawList()->AddText(chosen ? strong : ImGui::GetFont(), fontSize, ImVec2(origin.x + x + padding, std::floor(origin.y + (height - fontSize) * 0.5f + fontSize * 0.12f)), Col(chosen || hovered ? Palette::Text : Palette::TextMuted), views.labels[index]);
+                    ImGui::GetWindowDrawList()->AddText(chosen ? strong : ImGui::GetFont(), fontSize, ImVec2(origin.x + x + padding, std::floor(origin.y + (height - fontSize) * 0.5f + fontSize * 0.12f)), Col(chosen || hovered ? Palette::Text : Palette::TextMuted), view.label);
                     ImGui::RenderNavCursor(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()), id);
+                    ImGui::EndDisabled();
                     ImGui::PopID();
                 }
                 x += width;
@@ -1124,7 +1148,7 @@ namespace UiWidgets {
             const float fontSize = FontSize();
             const float padding = std::round(fontSize * 0.65f);
             const float chevron = std::round(fontSize * 0.55f);
-            const char* view = *views.selected >= 0 && *views.selected < views.count ? views.labels[*views.selected] : "";
+            const char* view = *views.selected >= 0 && *views.selected < static_cast<int>(views.list.size()) ? views.list[*views.selected].label : "";
             ImFont* strong = OverlayMenuTheme::StrongFont();
             const float textWidth = std::ceil(TextWidth(strong, fontSize, view));
             const ImVec2 position = ImGui::GetCursorScreenPos();
@@ -1187,7 +1211,9 @@ namespace UiWidgets {
         // page, between the brand and the menu's buttons.
         bool DrawPageHeader(const char* title, bool* enabled, const char* help, const bool canToggle, const HeaderViews& views) {
             if (!title) return false;
-            const bool searchedView = FollowSearchViews(views.labels, views.count, views.selected);
+            const char* names[kMostHeaderViews];
+            std::ranges::transform(views.list, names, &HeaderView::label);
+            const bool searchedView = FollowSearchViews(names, static_cast<int>(views.list.size()), views.selected);
             ImGuiWindow* page = ImGui::GetCurrentWindow();
             ImGuiWindow* menu = page->ParentWindow;
             // A page read for the search has no toolbar above it.
@@ -1209,7 +1235,7 @@ namespace UiWidgets {
             ImGui::PopStyleVar();
             const bool toggled = HeaderTitle(title, enabled, help, canToggle, height);
             bool viewChanged = false;
-            if (views.count > 0) {
+            if (!views.list.empty()) {
                 if (ViewWords(views, height, false, nullptr) <= ImGui::GetContentRegionAvail().x)
                     ViewWords(views, height, true, &viewChanged);
                 else
@@ -1250,8 +1276,16 @@ namespace UiWidgets {
     }
 
     bool PageHeader(const char* title, const char* const* views, const int viewCount, int* view, bool* enabled, const char* help, const bool canToggle) {
+        HeaderView list[kMostHeaderViews];
+        const int count = views ? (std::min)(viewCount, kMostHeaderViews) : 0;
+        for (int index = 0; index < count; ++index)
+            list[index].label = views[index];
+        return PageHeader(title, list, count, view, enabled, help, canToggle);
+    }
+
+    bool PageHeader(const char* title, const HeaderView* views, const int viewCount, int* view, bool* enabled, const char* help, const bool canToggle) {
         if (!views || viewCount <= 0 || !view) return PageHeader(title, enabled, help, canToggle);
-        return DrawPageHeader(title, enabled, help, canToggle, {views, viewCount, view});
+        return DrawPageHeader(title, enabled, help, canToggle, {std::span(views, static_cast<std::size_t>((std::min)(viewCount, kMostHeaderViews))), view});
     }
 
     bool PageHeader(const char* title, const char*, bool* enabled, const char* help, const bool canToggle) {

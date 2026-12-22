@@ -48,6 +48,14 @@ namespace UiWidgets {
     // another view chosen. `help` shows over the switch.
     bool PageHeader(const char* title, bool* enabled = nullptr, const char* help = nullptr, bool canToggle = true);
     bool PageHeader(const char* title, const char* const* views, int viewCount, int* view, bool* enabled = nullptr, const char* help = nullptr, bool canToggle = true);
+    // A line sets a group of views apart, such as those of one match from
+    // those of all. A view with nothing to show yet greys out.
+    struct HeaderView {
+        const char* label = nullptr;
+        bool startsGroup = false;
+        bool enabled = true;
+    };
+    bool PageHeader(const char* title, const HeaderView* views, int viewCount, int* view, bool* enabled = nullptr, const char* help = nullptr, bool canToggle = true);
     // Pages that still name a sentence about themselves, which no longer shows.
     bool PageHeader(const char* title, const char* subtitle, bool* enabled = nullptr, const char* help = nullptr, bool canToggle = true);
     bool PageHeader(const char* title, const char* subtitle, const char* const* views, int viewCount, int* view);
