@@ -126,8 +126,10 @@ controls.
 - The few settings that decide the most are dials at the top of the page
   (`DialSwitch`, `DialChoice`, `DialAmount`, `DialButton`, or `DialOption` for
   one of a few presets), each with its value or an icon inside and its name
-  under it, between `BeginDials` and `EndDials`. Keep them to about six. A page
-  of few settings can have all of them as dials.
+  under it, between `BeginDials` and `EndDials`. The first one stands flush
+  with the titles around it. Keep them to about six. A page of few settings can
+  have all of them as dials. Dials that belong to different moments or places
+  stand in groups of two or so under the names of those.
 - Everything else is a small ring with its name beside it and its value after
   the name in the accent (`RingSwitch`, `RingChoice`, `RingAmount`,
   `RingColor`, and `RingButton` for a picker of its own), under a group title
@@ -154,7 +156,9 @@ controls.
   while working, such as a brush's size or the playback speed.
 - A split ring (`DrawRingShares`) has its total in the middle and its parts
   named beside or under it with their shares. Hovering a part or its name
-  lights both and puts that part's numbers in the middle. The largest part
+  lights both and puts that part's numbers in the middle. Each part has a
+  colour of its own from `Palette::Hue`, and what is left over is grey. Where
+  pictures tell the parts apart already, such as ability icons, the largest
   takes the accent and the others greys.
 
 ## Look
@@ -169,8 +173,17 @@ controls.
   primary action on a page. Chosen segments are a neutral lighter fill. Text
   on an accent fill uses `Palette::OnAccent`.
 - Tones (`Success`, `Warning`, `Danger`, `Info`) mark state through a status
-  dot, a notice icon, or warning text. Do not add side stripes, thick
-  coloured borders, gradients, glows, or halos.
+  dot, a notice icon, warning text, or a figure that is good, middling, or
+  bad. Do not add side stripes, thick coloured borders, gradients, glows, or
+  halos.
+- Things that differ in kind have flat colours from `Palette::Hue`: the few
+  modes a page can be in, the moments of a match, the parts of a whole. One
+  thing has one colour everywhere it shows, and a colour that says nothing is
+  left out. `PushAccent` gives a page or a group the colour of what it is set
+  to or belongs to, its titles too.
+- A picture is there because it is the information: the map and the champion of
+  a match, an outfit, a preview of what a setting changes. A page of settings
+  has none that only decorate it.
 - Radii come from `Metrics` (window 12, list and card 10, control 7), so
   nested shapes stay concentric. Chosen tiles get a 2 px accent ring inside
   their edge.

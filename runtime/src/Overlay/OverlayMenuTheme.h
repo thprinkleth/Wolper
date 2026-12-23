@@ -51,6 +51,21 @@ namespace OverlayMenuTheme {
         inline constexpr ImU32 Warning = IM_COL32(255, 166, 38, 255);
         inline constexpr ImU32 Danger = IM_COL32(255, 84, 74, 255);
         inline constexpr ImU32 Info = IM_COL32(64, 156, 255, 255);
+
+        // Flat colours for things that differ in kind, not in state: one of a
+        // few modes, or the parts of a whole. The same thing has the same
+        // colour wherever it shows.
+        namespace Hue {
+            inline constexpr ImU32 Coral = IM_COL32(238, 109, 92, 255);
+            inline constexpr ImU32 Orange = IM_COL32(240, 145, 63, 255);
+            inline constexpr ImU32 Yellow = IM_COL32(232, 189, 66, 255);
+            inline constexpr ImU32 Green = IM_COL32(95, 192, 108, 255);
+            inline constexpr ImU32 Teal = IM_COL32(56, 185, 168, 255);
+            inline constexpr ImU32 Sky = IM_COL32(79, 170, 236, 255);
+            inline constexpr ImU32 Violet = IM_COL32(159, 136, 238, 255);
+            inline constexpr ImU32 Pink = IM_COL32(229, 115, 168, 255);
+            inline constexpr ImU32 Grey = IM_COL32(138, 138, 147, 255);
+        } // namespace Hue
     } // namespace Palette
 
     namespace Metrics {

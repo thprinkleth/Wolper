@@ -355,12 +355,15 @@ namespace {
         return pressed;
     }
 
+    // How many PushAccent calls are open.
+    int g_pushedAccents = 0;
+
     void GroupTitle(const char* text, const char* info) {
         const float size = SmallSize();
         const ImVec2 position = Floor(ImGui::GetCursorScreenPos());
         ImFont* font = OverlayMenuTheme::StrongFont();
         const float width = TextWidth(font, size, text);
-        ImGui::GetWindowDrawList()->AddText(font, size, position, Col(Palette::TextMuted), text);
+        ImGui::GetWindowDrawList()->AddText(font, size, position, g_pushedAccents > 0 ? AccentColor() : Col(Palette::TextMuted), text);
         ImGui::Dummy(ImVec2(width, size));
         if (!info || !*info) return;
         InfoBubble(ImGui::GetID(text), info, ImVec2(std::floor(position.x + width + InfoGap() + InfoDiameter() * 0.5f), std::floor(position.y + size * 0.5f) + 0.5f));
@@ -1098,6 +1101,20 @@ namespace UiWidgets {
         ImGui::SetCursorScreenPos(ImVec2(columns->left, (std::max)(columns->top, bottom)));
         ImGui::Dummy(ImVec2(0.0f, 0.0f));
         ImGui::GetCurrentWindow()->StateStorage.SetVoidPtr(GroupColumnsKey(), nullptr);
+    }
+
+    void PushAccent(const ImU32 color) {
+        const ImVec4 accent = ImGui::ColorConvertU32ToFloat4(color);
+        const ImVec4 bright = ImGui::ColorConvertU32ToFloat4(Lerp(color, IM_COL32_WHITE, 0.3f));
+        ImGui::PushStyleColor(ImGuiCol_SliderGrab, accent);
+        ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, bright);
+        ImGui::PushStyleColor(ImGuiCol_CheckMark, bright);
+        ++g_pushedAccents;
+    }
+
+    void PopAccent() {
+        ImGui::PopStyleColor(3);
+        --g_pushedAccents;
     }
 
     void SubHeader(const char* text) {
@@ -2507,6 +2524,8 @@ namespace UiWidgets {
             int count = 0;
             int placed = 0;
             float pitch = 0.0f;
+            // No name starts further left than this.
+            float left = -FLT_MAX;
         };
 
         DialRow g_dialRow;
@@ -2561,8 +2580,9 @@ namespace UiWidgets {
         void FinishDial(const DialFace& face, const char* label, const char* value, const bool on, const char* help) {
             ImDrawList* draw = ImGui::GetWindowDrawList();
             const float y = face.center.y + DialRadius() + std::round(FontSize() * 0.5f);
-            CenteredText(draw, ImGui::GetFont(), FontSize(), face.center.x, y, Col(on || face.hovered ? Palette::Text : Palette::TextMuted), label);
-            if (value && *value) CenteredText(draw, ImGui::GetFont(), SmallSize(), face.center.x, y + FontSize() + std::round(FontSize() * 0.15f), Col(Palette::TextMuted), value);
+            const auto centerOf = [&](const float size, const char* text) { return (std::max)(face.center.x, g_dialRow.left + TextWidth(ImGui::GetFont(), size, text) * 0.5f); };
+            CenteredText(draw, ImGui::GetFont(), FontSize(), centerOf(FontSize(), label), y, Col(on || face.hovered ? Palette::Text : Palette::TextMuted), label);
+            if (value && *value) CenteredText(draw, ImGui::GetFont(), SmallSize(), centerOf(SmallSize(), value), y + FontSize() + std::round(FontSize() * 0.15f), Col(Palette::TextMuted), value);
             if (help && *help && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) Tooltip(help);
             ImGui::RenderNavCursor(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()), face.id);
         }
@@ -2611,7 +2631,13 @@ namespace UiWidgets {
         while (row.perRow > 2 && row.count > row.perRow && row.count % row.perRow == 1)
             --row.perRow;
         row.pitch = std::floor((std::min)(available / static_cast<float>(row.perRow), FontSize() * 8.6f));
-        if (centered) row.origin.x += std::floor((available - row.pitch * static_cast<float>(row.perRow)) * 0.5f);
+        if (centered) {
+            row.origin.x += std::floor((available - row.pitch * static_cast<float>(row.perRow)) * 0.5f);
+        } else {
+            // The first ring stands flush with the titles over and under it.
+            row.left = row.origin.x;
+            row.origin.x -= std::floor((std::max)(0.0f, row.pitch - DialRadius() * 2.0f) * 0.5f);
+        }
     }
 
     void EndDials() {

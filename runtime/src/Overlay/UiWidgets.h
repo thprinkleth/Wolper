@@ -86,6 +86,12 @@ namespace UiWidgets {
     void BeginGroups(int most = 4, float narrowest = 0.0f);
     void EndGroups();
 
+    // Between them controls take `color` in the accent's place and the titles
+    // of ring groups take it too, on a page or in a group whose colour says
+    // something, such as the profile it is set to.
+    void PushAccent(ImU32 color);
+    void PopAccent();
+
     // The menu's search reads every page's settings and opens the page and
     // view a chosen one is on, which it knows from PageHeader. True while a
     // page is drawn out of sight only for that, when it can leave out
