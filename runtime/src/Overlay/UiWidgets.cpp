@@ -2416,37 +2416,90 @@ namespace UiWidgets {
         constexpr float kShareGap = 3.0f;
         constexpr float kShareRounding = 6.0f;
 
-        // Where a part of the ring ends: a straight edge `inset` beside the radius at `angle`, with rounded corners.
-        struct RingEnd {
-            float angle = 0.0f;
+        struct RingPart {
+            float inner = 0.0f;
+            float outer = 0.0f;
+            float from = 0.0f;
+            float to = 0.0f;
+            // Its ends are straight edges `inset` beside the radius at `from` and `to`, with rounded corners.
             float inset = 0.0f;
             float rounding = 0.0f;
+            // The angle at which `color` gives way to `endColor`.
+            float joint = 0.0f;
+            ImU32 color = 0;
+            ImU32 endColor = 0;
         };
 
-        // Filled rather than stroked, since a stroke's ends are cut square and without smoothing.
-        void FillRingPart(ImDrawList* draw, const ImVec2& center, const float inner, const float outer, const RingEnd& first, const RingEnd& last, const ImU32 color) {
-            constexpr float Pi = std::numbers::pi_v<float>;
-            const auto at = [](const ImVec2& from, const float distance, const float angle) { return ImVec2(from.x + std::cos(angle) * distance, from.y + std::sin(angle) * distance); };
-            const auto turn = [](const RingEnd& end, const float distance) { return std::asin((std::min)(1.0f, (end.inset + end.rounding) / distance)); };
-            // Leaves its last point to the arc that follows, so no two points coincide.
-            const auto arc = [&](const ImVec2& middle, const float radius, const float from, const float to) {
-                const int steps = radius < 0.5f ? 1 : (std::max)(4, static_cast<int>(std::ceil(std::fabs(to - from) * radius / 6.0f)));
-                for (int step = 0; step < steps; ++step)
-                    draw->PathLineTo(at(middle, radius, from + (to - from) * static_cast<float>(step) / static_cast<float>(steps)));
+        // A strip of sections across the ring. A stroke's ends would be cut square, and ImGui's concave fill covers
+        // some pixels of such a shape several times, which shows as lines in a colour that is not opaque.
+        void FillRingPart(ImDrawList* draw, const ImVec2& center, const RingPart& part) {
+            constexpr int CornerSteps = 4;
+            constexpr float StepLength = 6.0f;
+            constexpr float HalfPixel = 0.5f;
+            if (((part.color | part.endColor) & IM_COL32_A_MASK) == 0) return;
+
+            const auto toward = [](const ImVec2& from, const float angle, const float distance) { return ImVec2(from.x + std::cos(angle) * distance, from.y + std::sin(angle) * distance); };
+            const float outerCorner = part.outer - part.rounding;
+            const float innerCorner = part.inner + part.rounding;
+            const float outerTurn = std::asin((std::min)(1.0f, (part.inset + part.rounding) / outerCorner));
+            const float innerTurn = std::asin((std::min)(1.0f, (part.inset + part.rounding) / innerCorner));
+            const float outerFrom = part.from + outerTurn;
+            const float outerTo = part.to - outerTurn;
+            const float innerFrom = part.from + innerTurn;
+            const float innerTo = part.to - innerTurn;
+            const auto outerJoint = [&](const float side) { return std::clamp(part.joint + side * HalfPixel / part.outer, outerFrom, outerTo); };
+            const auto innerJoint = [&](const float side) { return std::clamp(part.joint + side * HalfPixel / part.inner, innerFrom, innerTo); };
+            const auto stepsOver = [&](const float angle) { return 1 + static_cast<int>(angle * part.outer / StepLength); };
+            const int stepsBefore = stepsOver(outerJoint(-1.0f) - outerFrom);
+            const int stepsAfter = stepsOver(outerTo - outerJoint(1.0f));
+
+            const int sections = 2 * CornerSteps + stepsBefore + 1 + stepsAfter + 1;
+            draw->PrimReserve((sections - 1) * 18 + 12, sections * 4);
+            const unsigned int first = draw->_VtxCurrentIdx;
+            const auto quad = [&](const unsigned int a, const unsigned int b, const unsigned int c, const unsigned int d) {
+                for (const unsigned int corner : {a, b, c, a, c, d})
+                    draw->PrimWriteIdx(static_cast<ImDrawIdx>(first + corner));
             };
+            for (int section = 0; section < sections; ++section) {
+                const auto at = static_cast<unsigned int>(section) * 4;
+                if (section == 0 || section == sections - 1) quad(at, at + 1, at + 2, at + 3);
+                if (section == 0) continue;
+                for (unsigned int edge = 0; edge < 3; ++edge)
+                    quad(at - 4 + edge, at - 3 + edge, at + 1 + edge, at + edge);
+            }
 
-            const float outerFirst = first.angle + turn(first, outer - first.rounding);
-            const float outerLast = last.angle - turn(last, outer - last.rounding);
-            const float innerFirst = first.angle + turn(first, inner + first.rounding);
-            const float innerLast = last.angle - turn(last, inner + last.rounding);
-
-            arc(center, outer, outerFirst, outerLast);
-            arc(at(center, outer - last.rounding, outerLast), last.rounding, outerLast, last.angle + Pi * 0.5f);
-            arc(at(center, inner + last.rounding, innerLast), last.rounding, last.angle + Pi * 0.5f, innerLast + Pi);
-            arc(center, inner, innerLast, innerFirst);
-            arc(at(center, inner + first.rounding, innerFirst), first.rounding, innerFirst + Pi, first.angle + Pi * 1.5f);
-            arc(at(center, outer - first.rounding, outerFirst), first.rounding, first.angle - Pi * 0.5f, outerFirst);
-            draw->PathFillConcave(color);
+            // An edge's points lie on both sides of it, along the angle it faces: clear outside, in colour inside.
+            const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+            const auto section = [&](const ImVec2& outerPoint, const float outerFacing, const ImVec2& innerPoint, const float innerFacing, const ImU32 color) {
+                draw->PrimWriteVtx(toward(outerPoint, outerFacing, HalfPixel), uv, color & ~IM_COL32_A_MASK);
+                draw->PrimWriteVtx(toward(outerPoint, outerFacing, -HalfPixel), uv, color);
+                draw->PrimWriteVtx(toward(innerPoint, innerFacing, -HalfPixel), uv, color);
+                draw->PrimWriteVtx(toward(innerPoint, innerFacing, HalfPixel), uv, color & ~IM_COL32_A_MASK);
+            };
+            // `side` is -1 at the part's start and 1 at its end, `step` counts from the arc to the end's edge.
+            const auto corner = [&](const float side, const int step, const ImU32 color) {
+                const float done = static_cast<float>(step) / static_cast<float>(CornerSteps);
+                const float edgeFacing = (side < 0.0f ? part.from : part.to) + side * 0.25f * kTau;
+                const float outerAngle = side < 0.0f ? outerFrom : outerTo;
+                const float innerAngle = side < 0.0f ? innerFrom : innerTo;
+                const float outerFacing = ImLerp(outerAngle, edgeFacing, done);
+                const float innerFacing = ImLerp(innerAngle + side * 0.5f * kTau, edgeFacing, done);
+                section(toward(toward(center, outerAngle, outerCorner), outerFacing, part.rounding), outerFacing, toward(toward(center, innerAngle, innerCorner), innerFacing, part.rounding), innerFacing, color);
+            };
+            const auto arc = [&](const float outerStart, const float outerEnd, const float innerStart, const float innerEnd, const int steps, const ImU32 color) {
+                for (int step = 0; step <= steps; ++step) {
+                    const float done = static_cast<float>(step) / static_cast<float>(steps);
+                    const float outerAngle = ImLerp(outerStart, outerEnd, done);
+                    const float innerAngle = ImLerp(innerStart, innerEnd, done);
+                    section(toward(center, outerAngle, part.outer), outerAngle, toward(center, innerAngle, part.inner), innerAngle + 0.5f * kTau, color);
+                }
+            };
+            for (int step = CornerSteps; step > 0; --step)
+                corner(-1.0f, step, part.color);
+            arc(outerFrom, outerJoint(-1.0f), innerFrom, innerJoint(-1.0f), stepsBefore, part.color);
+            arc(outerJoint(1.0f), outerTo, innerJoint(1.0f), innerTo, stepsAfter, part.endColor);
+            for (int step = 1; step <= CornerSteps; ++step)
+                corner(1.0f, step, part.endColor);
         }
     } // namespace
 
@@ -2470,8 +2523,6 @@ namespace UiWidgets {
             const float halfWidth = inner * std::sin((std::min)(end - from, 0.5f * kTau) * 0.5f);
             const float inset = (std::min)(kShareGap * 0.5f, halfWidth - 0.75f);
             const float rounding = (std::min)({kShareRounding, thickness * 0.5f, halfWidth - inset});
-            const RingEnd first{from, inset, rounding};
-            const RingEnd last{end, inset, rounding};
             const float strength = lit >= 0 && lit != index ? 0.3f : 1.0f;
             const ImU32 color = ImGui::GetColorU32(share.color, strength);
             const ImU32 faint = ImGui::GetColorU32(share.color, strength * 0.4f);
@@ -2479,14 +2530,9 @@ namespace UiWidgets {
             // Too close to an end for a joint of its own, the share is wholly the one or the other.
             const float joint = to - share.unsure / total * kTau;
             const float corner = (inset + rounding) / inner;
-            if (share.unsure <= 0.0f || joint >= end - corner) {
-                FillRingPart(draw, center, inner, outer, first, last, color);
-            } else if (joint <= from + corner) {
-                FillRingPart(draw, center, inner, outer, first, last, faint);
-            } else {
-                FillRingPart(draw, center, inner, outer, first, {joint}, color);
-                FillRingPart(draw, center, inner, outer, {joint}, last, faint);
-            }
+            const bool sure = share.unsure <= 0.0f || joint >= end - corner;
+            const bool unsure = !sure && joint <= from + corner;
+            FillRingPart(draw, center, {inner, outer, from, end, inset, rounding, joint, unsure ? faint : color, sure ? color : faint});
             from = to;
         }
     }
