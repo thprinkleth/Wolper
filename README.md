@@ -20,8 +20,8 @@ Each product is its own repository, at `runtime/products/<product>`. Clone with
 | Replay | [Wolper-Replay](https://github.com/thprinkleth/Wolper-Replay) | `WolperReplay.dll` | Client-side demo recording, playback and live sharing |
 | Scoreboard | [Wolper-Scoreboard](https://github.com/thprinkleth/Wolper-Scoreboard) | `WolperScoreboard.dll` | Scoreboard and its configuration |
 
-Match Ledger's cheat check and the Scoreboard's Extra variant are private and
-not part of these repositories; both products run without them.
+Match Ledger's cheat check is private and not part of these repositories; the
+product runs without it.
 
 ## Source layout
 
