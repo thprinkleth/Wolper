@@ -29,24 +29,23 @@ controls.
   forgiving one mistyped letter. It opens as the field alone. A result shows
   its page's dock icon, its label, and under it the way to it as steps with
   an arrow head between them (page, view, section). At its right a result
-  carries its row's own control (switch, slider, choices, key), so the
+  carries the setting's own control (switch, choice, amount, key), so the
   setting changes there; a control wider than about three fifths of the
   result is left to its page. Choosing a result opens its page and view,
   scrolls to the row and lights it for a moment. The keys work the chosen
   result's control: Space flips a switch, and the left and right arrows set
-  a switch off and on, move to the next choice, or move a slider a fiftieth
+  a switch off and on, move to the next choice, or move an amount a fiftieth
   of its range. A key goes to the control, and not into the field, once the
   typing has paused for 0.4 seconds or the result was chosen with the up
   and down arrows or the pointer; a bar then marks the result. A key struck
   in the flow of typing is text, and so is a space the chosen result's own
   label goes on with ("death" before "Death recap") unless the result is
-  marked. Rows and `PageHeader` views
-  are found by themselves: while the search is open each page is drawn once
-  a view out of sight for its rows to be read. A page that switches views
-  without `PageHeader` names them with `SearchViews`, and one whose views
-  are not settings can leave them out while `ReadingForSearch` is true. A
-  page that shows the settings of one chosen thing at a time draws those of
-  all of them while it is read, and chooses the one `SearchWants` names.
+  marked. Rings, dials and `PageHeader` views are found by themselves: while
+  the search is open each page is drawn once a view out of sight for its
+  settings to be read. A page whose views are not settings can leave them out
+  while `ReadingForSearch` is true. A page that shows the settings of one
+  chosen thing at a time draws those of all of them while it is read, and
+  chooses the one `SearchWants` names.
 - A result's control is the page's: the page is drawn inside a window the
   size of the control and scrolled to it, once a frame for each result, so
   what the page does on a change happens. `ReadingForSearch` is true then
@@ -148,7 +147,8 @@ controls.
   greyed out while it is off.
 - `RingWords` is a choice of one from a few words in a row, such as what a
   chart shows, and `WordSwitch` a word that is on or off by itself among the
-  tools over a table. Search finds rings, dials, and views by themselves.
+  tools over a table. `Segmented` is only for tools changed over and over
+  while working, such as a brush's size or the playback speed.
 - A split ring (`DrawRingShares`) has its total in the middle and its parts
   named beside or under it with their shares. Hovering a part or its name
   lights both and puts that part's numbers in the middle. The largest part
@@ -162,9 +162,9 @@ controls.
   that lifts them off the dark behind them; the menu, the dock, and sheets
   also float on a soft shadow (`DrawShadow`). Never put a surface inside
   another of its kind.
-- Accent is for selection, focus rings, switches that are on, slider fills,
-  and the one primary action on a page. Chosen segments are a neutral
-  lighter fill. Text on an accent fill uses `Palette::OnAccent`.
+- Accent is for selection, focus rings, what a ring is set to, and the one
+  primary action on a page. Chosen segments are a neutral lighter fill. Text
+  on an accent fill uses `Palette::OnAccent`.
 - Tones (`Success`, `Warning`, `Danger`, `Info`) mark state through a status
   dot, a notice icon, or warning text. Do not add side stripes, thick
   coloured borders, gradients, glows, or halos.
@@ -190,10 +190,10 @@ controls.
 
 - Motion should feel alive but settle cleanly: critically damped springs
   (`Spring`) or eases that never overshoot (`SmoothAnimation`), and
-  `InteractionScale` for press feedback. The switch knob stretches toward its
-  destination while held; sliding selections move under their labels. Dock
-  icons are the exception: a press squashes them on a softer spring that
-  rebounds with a small bounce, since the press itself set them moving.
+  `InteractionScale` for press feedback. Sliding selections move under their
+  labels. Dock icons are the exception: a press squashes them on a softer
+  spring that rebounds with a small bounce, since the press itself set them
+  moving.
 - The menu fades in and out and can be reopened halfway. Something that
   enters from an edge leaves through the same edge. Floating panels and
   tooltips fade in.

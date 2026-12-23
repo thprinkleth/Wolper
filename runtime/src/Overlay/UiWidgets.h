@@ -9,8 +9,6 @@
 // toolbar, and under it what the page is about, on one grid: large dials for
 // the few settings that matter most and groups of small rings for the rest.
 namespace UiWidgets {
-    inline constexpr float kHotkeyButtonWidth = 150.0f;
-
     enum class Tone {
         Neutral,
         Accent,
@@ -56,9 +54,6 @@ namespace UiWidgets {
         bool enabled = true;
     };
     bool PageHeader(const char* title, const HeaderView* views, int viewCount, int* view, bool* enabled = nullptr, const char* help = nullptr, bool canToggle = true);
-    // Pages that still name a sentence about themselves, which no longer shows.
-    bool PageHeader(const char* title, const char* subtitle, bool* enabled = nullptr, const char* help = nullptr, bool canToggle = true);
-    bool PageHeader(const char* title, const char* subtitle, const char* const* views, int viewCount, int* view);
     // Where the header starts in the toolbar, from the menu window's left
     // edge. The menu sets it in its own window before it draws a page.
     void SetToolbarLeft(float left);
@@ -91,13 +86,10 @@ namespace UiWidgets {
     void BeginGroups(int most = 4, float narrowest = 0.0f);
     void EndGroups();
 
-    // The menu's search reads every page's rows and opens the page and view a
-    // chosen one is on. PageHeader tells it a page's views. A page that
-    // switches views another way names them here before it draws them; true
-    // when the view was changed for a chosen result.
-    bool SearchViews(const char* const* names, int count, int* view);
-    // True while a page is drawn out of sight only for the search to read
-    // its rows, when a page can leave out everything but its settings.
+    // The menu's search reads every page's settings and opens the page and
+    // view a chosen one is on, which it knows from PageHeader. True while a
+    // page is drawn out of sight only for that, when it can leave out
+    // everything but its settings.
     bool ReadingForSearch();
     // True while a chosen result is in the group with this title, for a page
     // that shows one group of several at a time to open that one. Such a page
@@ -107,25 +99,13 @@ namespace UiWidgets {
     // it as a page ends.
     void EndSearchRead();
 
-    // A section is a rounded list. Rows inside it are separated by hairlines;
-    // the optional title is the list's first line, with an optional "?" that
-    // shows `info`, and the optional footer, for a note every player needs,
-    // sits below the list. Titles are sentence case.
-    void BeginSection(const char* title = nullptr, const char* info = nullptr);
-    void EndSection(const char* footer = nullptr);
-    // Free-form content inside a section, such as a picker or a preview, with
-    // the row padding and dividers around it.
-    void BeginBlock();
-    void EndBlock();
-    // A section title for content that is not a list.
-    void SectionHeader(const char* text, const char* info = nullptr);
-    // Small title for a group of controls inside a block or card.
+    // Small title over a group of controls that are not rings.
     void SubHeader(const char* text);
     // The same title on a line as tall as a small button. With `actionsWidth`
     // it leaves the cursor where small buttons that wide end the line.
     void TitleLine(const char* text, float actionsWidth = 0.0f);
     float TitleLineHeight();
-    // Wrapped secondary text. Inside a section it becomes a row of its own.
+    // Wrapped secondary text.
     void Caption(const char* text);
     // A small "?" that shows `description` on hover, for text-only lines that
     // have no row to carry an explanation.
@@ -133,13 +113,13 @@ namespace UiWidgets {
     // Put the content of a custom tooltip between BeginTooltip and EndTooltip.
     void Tooltip(const char* text);
     // Formats a tooltip with a short coloured note line underneath into
-    // `buffer` for Tooltip, SwitchRow, SegmentedRow, and similar helpers.
+    // `buffer`, for Tooltip and everything that takes a `help` text.
     const char* FormatTooltipNote(char* buffer, std::size_t size, const char* text, Tone tone, const char* note);
     void BeginTooltip();
     void EndTooltip();
 
-    // A status: a tone dot, the text, and an optional muted detail. Inside a
-    // section it is a row. Set `pulse` only while work is in progress.
+    // A status: a tone dot, the text, and an optional muted detail. Set
+    // `pulse` only while work is in progress.
     void StatusLine(Tone tone, const char* text, const char* detail = nullptr, bool pulse = false);
     // A warning or a locked state above the content it is about: a tone icon,
     // a title and a wrapped body.
@@ -148,16 +128,6 @@ namespace UiWidgets {
     // of `size`; zero takes the width and the page's height that are left.
     // Returns true when its button, where it has one, is clicked.
     bool EmptyState(const char* title, const char* body, const char* action = nullptr, const ImVec2& size = ImVec2(0.0f, 0.0f));
-    // Rounded surface in the list material for content that is not rows. A
-    // zero height grows with the content; a non-zero accent tints it.
-    bool BeginCard(const char* id, const ImVec2& size = ImVec2(0.0f, 0.0f), ImU32 accent = 0, ImGuiWindowFlags flags = 0);
-    void EndCard();
-
-    // Side-by-side columns when the page is wide enough for each to be at
-    // least `minimumColumnWidth`, stacked otherwise. Returns true for columns.
-    bool BeginColumns(const char* id, int count, float minimumColumnWidth);
-    void NextColumn();
-    void EndColumns();
 
     // One material for every panel floating over the game: the window surface
     // at `opacity` with a hairline edge. Push before the panel's Begin and pop
@@ -170,7 +140,6 @@ namespace UiWidgets {
     // opacity near the edge.
     void DrawShadow(ImDrawList* draw, const ImVec2& minimum, const ImVec2& maximum, float rounding, float strength);
 
-    bool ToggleSwitch(const char* strId, bool* value);
     bool Button(const char* label, const ImVec2& size = ImVec2(0.0f, 0.0f), ButtonKind kind = ButtonKind::Secondary);
     bool SmallButton(const char* label);
     // Width of a button with this label at its natural size, for lining
@@ -186,8 +155,6 @@ namespace UiWidgets {
     // An icon button for an action that can't be undone, in place of asking: it fires once held for `seconds`,
     // filling with the danger colour from its foot as it is held and emptying again if let go early.
     bool HoldButton(const char* strId, Icon icon, float seconds, const char* tooltip = nullptr);
-    // A keycap that shows the bound key; click it, then press a key.
-    bool HotkeyButton(const char* strId, int& value, float width = kHotkeyButtonWidth, HotkeyKind kind = HotkeyKind::Feature);
     bool IsHotkeyRebinding();
 
     bool TextField(const char* strId, const char* hint, char* buffer, std::size_t size, ImGuiInputTextFlags flags = 0, float width = -1.0f);
@@ -212,42 +179,12 @@ namespace UiWidgets {
     using TileIconFn = void (*)(ImDrawList* draw, ImVec2 center, float size, ImU32 color, int value);
     // Selectable tile. With an icon the label becomes the tooltip.
     bool ChoiceTile(const char* strId, const char* label, bool selected, const ImVec2& size, TileIconFn icon = nullptr, int iconValue = 0);
-    // Tile among choices that starts an action instead of picking a value.
-    bool ActionTile(const char* strId, const char* label, bool selected, const ImVec2& size);
-    // A larger tile among a few exclusive choices: an optional icon above a
-    // title and an optional `detail` line for data such as an estimate. The
-    // `description` shows on hover. A zero height fits the content. Returns
-    // true when chosen while not selected.
-    bool ChoiceCard(const char* strId, const char* title, const char* detail, const char* description, bool selected, const ImVec2& size, TileIconFn icon = nullptr, int iconValue = 0);
-    // A ChoiceCard that turns a setting on and off, shown selected while on.
-    bool ToggleCard(const char* strId, const char* title, const char* detail, bool* value, const ImVec2& size, TileIconFn icon = nullptr, int iconValue = 0);
 
-    // Rows: the label on the left, the control on the right. A `help` text
-    // shows behind a "?" after the label; leave it out when the label says
-    // enough. A switch row toggles from anywhere on the row but its "?".
-    // After a row, IsItemActive and the like describe its control.
-    bool SwitchRow(const char* label, bool* value, const char* help = nullptr);
-    // A disabled button keeps its place and greys out.
-    bool ButtonRow(const char* label, const char* buttonLabel, const char* help = nullptr, bool enabled = true);
-    bool SliderRow(const char* strId, const char* label, float* value, float minimum, float maximum, const char* valueFormat, const char* help = nullptr);
-    // Writes the text a slider shows for `value`.
-    using SliderTextFn = void (*)(float value, char* buffer, std::size_t size);
-    bool SliderRow(const char* strId, const char* label, float* value, float minimum, float maximum, SliderTextFn valueText, const char* help = nullptr);
-    bool SegmentedRow(const char* strId, const char* label, const char* const* labels, int count, int* selected, const char* help = nullptr);
-    bool SegmentedRow(const char* strId, const char* label, const Segment* segments, int count, int* selected, const char* help = nullptr);
-    bool KeybindRow(const char* label, const char* strId, int& value, const char* help = nullptr, HotkeyKind kind = HotkeyKind::Feature);
-    bool ColorRow(const char* strId, const char* label, float* color, bool alpha, const char* help = nullptr);
-    // Read-only row: a label and a muted value.
-    void ValueRow(const char* label, const char* value, const char* help = nullptr, ImU32 valueColor = 0);
-    // A row that is itself the button, with its label in the accent colour
-    // (or the danger colour). Returns true when clicked.
-    bool ActionRow(const char* label, const char* help = nullptr, ButtonKind kind = ButtonKind::Primary);
-    // A row with a custom control: draws the label and its "?", then
-    // leaves the cursor where a control of `controlWidth` by `controlHeight`
-    // belongs. Draw exactly that control, then call EndRow. A `dot` colour
-    // puts an identity dot before the label. A `detail` shows under the
-    // label, for data such as an account name rather than an explanation.
-    void BeginRow(const char* label, const char* help, float controlWidth, float controlHeight = 0.0f, ImU32 dot = 0, const char* detail = nullptr);
+    // A name on the left with its `help` behind a "?", and on the right a
+    // field or another control of `controlWidth`, for a sheet that asks for
+    // something. Draw exactly that control between them. Settings on a page
+    // are rings.
+    void BeginRow(const char* label, const char* help, float controlWidth);
     void EndRow();
 
     // ---- Rings ---------------------------------------------------------
@@ -267,6 +204,9 @@ namespace UiWidgets {
         const char* detail = nullptr;
         bool pulse = false;
     };
+
+    // Writes the text an amount shows for `value`.
+    using SliderTextFn = void (*)(float value, char* buffer, std::size_t size);
 
     // The small rings between them stand under `title`.
     void BeginRings(const char* title, const char* info = nullptr);

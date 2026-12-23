@@ -29,9 +29,6 @@ namespace {
 
     namespace Palette {
         using namespace OverlayMenuTheme::Palette;
-        constexpr ImU32 TrackOff = IM_COL32(62, 62, 68, 255);
-        constexpr ImU32 Knob = IM_COL32(248, 248, 250, 255);
-        constexpr ImU32 KnobShadow = IM_COL32(0, 0, 0, 72);
         constexpr ImU32 Scrim = IM_COL32(0, 0, 0, 150);
     } // namespace Palette
 
@@ -108,118 +105,7 @@ namespace {
         maximum = ImVec2(center.x + halfSize.x, center.y + halfSize.y);
     }
 
-    // The light edge of a list or card, drawn over the current child window
-    // just before it ends.
-    void DrawRim() {
-        ImGuiWindow* window = ImGui::GetCurrentWindow();
-        const ImRect& visible = window->OuterRectClipped;
-        window->DrawList->PushClipRect(visible.Min, visible.Max, false);
-        window->DrawList->AddRect(ImVec2(window->Pos.x + 0.5f, window->Pos.y + 0.5f), ImVec2(window->Pos.x + window->Size.x - 0.5f, window->Pos.y + window->Size.y - 0.5f), Col(Palette::Rim), Metrics::CardRounding, 0, 1.0f);
-        window->DrawList->PopClipRect();
-    }
-
-    // ---- Sections and rows ---------------------------------------------
-
-    // Lists of the same width in one window share a control column: sliders,
-    // segmented controls, and keys all start at its left edge, which is set
-    // by the widest of them the frame before. They share one layout too: a
-    // control too wide to sit beside its label puts every control of those
-    // lists under its label from the next frame on, and segmented controls
-    // under their labels share the widest one's width. The window's storage
-    // holds it all, so lists drawn by different modules agree.
-    struct SharedColumn {
-        ImGuiStorage* storage = nullptr;
-        ImGuiID widestKey = 0;
-        ImGuiID tooWideKey = 0;
-        ImGuiID stackedWidestKey = 0;
-        float width = 0.0f;
-        bool stacked = false;
-        float stackedWidth = 0.0f;
-    };
-
-    SharedColumn OpenSharedColumn(const float listWidth) {
-        ImGuiWindow* window = ImGui::GetCurrentWindow();
-        const int widthKey = static_cast<int>(std::round(listWidth));
-        const ImGuiID seed = ImHashData(&widthKey, sizeof(widthKey), ImHashStr("##controlColumn"));
-        const ImGuiID frameKey = ImHashStr("frame", 0, seed);
-        const ImGuiID columnKey = ImHashStr("column", 0, seed);
-        const ImGuiID widestKey = ImHashStr("widest", 0, seed);
-        const ImGuiID stackedKey = ImHashStr("stacked", 0, seed);
-        const ImGuiID tooWideKey = ImHashStr("tooWide", 0, seed);
-        const ImGuiID stackedWidthKey = ImHashStr("stackedWidth", 0, seed);
-        const ImGuiID stackedWidestKey = ImHashStr("stackedWidest", 0, seed);
-        ImGuiStorage& storage = window->StateStorage;
-        if (storage.GetInt(frameKey, -1) != ImGui::GetFrameCount()) {
-            storage.SetFloat(columnKey, storage.GetFloat(widestKey, 0.0f));
-            storage.SetFloat(widestKey, 0.0f);
-            storage.SetBool(stackedKey, storage.GetBool(tooWideKey, false));
-            storage.SetBool(tooWideKey, false);
-            storage.SetFloat(stackedWidthKey, storage.GetFloat(stackedWidestKey, 0.0f));
-            storage.SetFloat(stackedWidestKey, 0.0f);
-            storage.SetInt(frameKey, ImGui::GetFrameCount());
-        }
-        return {&storage, widestKey, tooWideKey, stackedWidestKey, storage.GetFloat(columnKey, 0.0f), storage.GetBool(stackedKey, false), storage.GetFloat(stackedWidthKey, 0.0f)};
-    }
-
-    struct SectionFrame {
-        ImGuiWindow* window = nullptr;
-        int rows = 0;
-        bool inBlock = false;
-        SharedColumn column;
-        // The widest control asked for in this list this frame.
-        float widest = 0.0f;
-        // Whether the lists of this width put their controls under the
-        // labels this frame, and whether a control of this list asked for it.
-        bool stacked = false;
-        bool tooWide = false;
-        // The width segmented controls under their labels share, and the
-        // widest asked for in this list this frame.
-        float stackedWidth = 0.0f;
-        float stackedWidest = 0.0f;
-    };
-
-    constexpr int kMaxSections = 8;
-    SectionFrame g_sections[kMaxSections];
-    int g_sectionDepth = 0;
-
-    // The section whose rows are being drawn in the current window, if any.
-    SectionFrame* CurrentSection() {
-        if (g_sectionDepth == 0 || g_sectionDepth > kMaxSections) return nullptr;
-        SectionFrame& frame = g_sections[g_sectionDepth - 1];
-        return frame.window == ImGui::GetCurrentWindow() && !frame.inBlock ? &frame : nullptr;
-    }
-
-    // Width of the column for a control that needs `natural` pixels, or 0
-    // when the row is too narrow and the control goes under its label.
-    float ControlColumn(const float natural) {
-        // The labels keep at least half the list; wider controls go under
-        // their label instead of pushing every control in the list over.
-        const float listWidth = ImGui::GetCurrentWindow()->WorkRect.GetWidth();
-        const float limit = (std::min)(ImGui::GetContentRegionAvail().x - FontSize() * 9.0f - RowGap(), std::floor(listWidth * 0.5f));
-        SectionFrame* section = CurrentSection();
-        if (natural > limit) {
-            if (section) section->tooWide = true;
-            return 0.0f;
-        }
-        if (section && section->stacked) return 0.0f;
-        float column = (std::max)(natural, std::round(std::clamp(listWidth * 0.38f, FontSize() * 11.0f, FontSize() * 17.0f)));
-        if (section) {
-            section->widest = (std::max)(section->widest, natural);
-            column = (std::max)(column, section->column.width);
-        }
-        return std::floor((std::min)(column, limit));
-    }
-
-    // A hairline above every row after the first of a section, running from
-    // the row's text to the list's right edge.
-    void RowDivider(const ImVec2 origin) {
-        SectionFrame* section = CurrentSection();
-        if (!section) return;
-        if (section->rows++ == 0) return;
-        ImGuiWindow* window = ImGui::GetCurrentWindow();
-        const float y = std::floor(origin.y) + 0.5f;
-        window->DrawList->AddLine(ImVec2(origin.x, y), ImVec2(window->Pos.x + window->Size.x, y), Col(Palette::Divider), 1.0f);
-    }
+    // ---- Rows ------------------------------------------------------------
 
     float InfoDiameter() {
         return std::round(FontSize() * 0.9f);
@@ -260,7 +146,6 @@ namespace {
         const char* label = nullptr;
         const char* detail = nullptr;
         ImU32 labelColor = Palette::Text;
-        ImFont* labelFont = nullptr;
         const char* info = nullptr;
     };
 
@@ -268,10 +153,6 @@ namespace {
         ImVec2 origin;
         float width = 0.0f;
         float height = 0.0f;
-        // Centre of the space left of the label, for a dot or an icon.
-        ImVec2 leading;
-        ImVec2 textPosition;
-        float textWidth = 0.0f;
         const char* info = nullptr;
         ImGuiID infoId = 0;
         ImVec2 infoCenter;
@@ -283,10 +164,6 @@ namespace {
         return text.info && *text.info && text.label && *text.label;
     }
 
-    ImFont* LabelFont(const RowText& text) {
-        return text.labelFont ? text.labelFont : ImGui::GetFont();
-    }
-
     // The label wraps short of the "?" that follows it.
     float LabelWrap(const RowText& text, const float width) {
         return HasInfo(text) ? (std::max)(1.0f, width - InfoDiameter() - InfoGap()) : width;
@@ -294,14 +171,14 @@ namespace {
 
     float LabelBlockHeight(const RowText& text, const float width) {
         float height = 0.0f;
-        if (text.label && *text.label) height += WrappedHeight(LabelFont(text), FontSize(), text.label, LabelWrap(text, width));
+        if (text.label && *text.label) height += WrappedHeight(ImGui::GetFont(), FontSize(), text.label, LabelWrap(text, width));
         if (text.detail && *text.detail) height += (height > 0.0f ? 2.0f : 0.0f) + WrappedHeight(ImGui::GetFont(), SmallSize(), text.detail, width);
         return height;
     }
 
     // After the label's widest line, centred on its first line.
     ImVec2 InfoCenter(const RowText& text, const ImVec2 position, const float width) {
-        const float labelWidth = LabelFont(text)->CalcTextSizeA(FontSize(), FLT_MAX, LabelWrap(text, width), text.label).x;
+        const float labelWidth = ImGui::GetFont()->CalcTextSizeA(FontSize(), FLT_MAX, LabelWrap(text, width), text.label).x;
         return ImVec2(std::floor(position.x + labelWidth + InfoGap() + InfoDiameter() * 0.5f), std::floor(position.y + FontSize() * 0.5f) + 0.5f);
     }
 
@@ -310,14 +187,10 @@ namespace {
         position = Floor(position);
         if (text.label && *text.label) {
             const float wrap = LabelWrap(text, width);
-            draw->AddText(LabelFont(text), FontSize(), position, Col(text.labelColor), text.label, nullptr, wrap);
-            position.y += WrappedHeight(LabelFont(text), FontSize(), text.label, wrap) + 2.0f;
+            draw->AddText(ImGui::GetFont(), FontSize(), position, Col(text.labelColor), text.label, nullptr, wrap);
+            position.y += WrappedHeight(ImGui::GetFont(), FontSize(), text.label, wrap) + 2.0f;
         }
         if (text.detail && *text.detail) draw->AddText(ImGui::GetFont(), SmallSize(), position, Col(Palette::TextMuted), text.detail, nullptr, width);
-    }
-
-    RowText LabelWithInfo(const char* label, const char* info) {
-        return {label, nullptr, Palette::Text, nullptr, info};
     }
 
     // ---- The menu's search ------------------------------------------------
@@ -452,53 +325,11 @@ namespace {
             ImGui::ScrollToRectEx(scrolling, bounds, ImGuiScrollFlags_KeepVisibleCenterY);
         }
         const float lit = Clamp01(static_cast<float>((LitSeconds - since) / 0.6));
-        const bool inSection = CurrentSection() != nullptr;
-        const float left = inSection ? window->Pos.x + 5.0f : bounds.Min.x - 6.0f;
-        const float right = inSection ? window->Pos.x + window->Size.x - 5.0f : bounds.Max.x + 6.0f;
-        window->DrawList->AddRectFilled(ImVec2(left, bounds.Min.y + 3.0f), ImVec2(right, bounds.Max.y - 3.0f), ScaleAlpha(Col(Lerp(Palette::BoxBg, AccentRaw(), 0.3f)), lit), Metrics::ControlRounding);
+        window->DrawList->AddRectFilled(ImVec2(bounds.Min.x - 6.0f, bounds.Min.y + 3.0f), ImVec2(bounds.Max.x + 6.0f, bounds.Max.y - 3.0f), ScaleAlpha(Col(Lerp(Palette::BoxBg, AccentRaw(), 0.3f)), lit), Metrics::ControlRounding);
     }
 
     void SubmitRowInfo() {
         if (g_row.info) InfoBubble(g_row.infoId, g_row.info, g_row.infoCenter);
-    }
-
-    // Lays out a row and, unless `deferText`, draws its text. Returns where
-    // the control goes; the row's bounds are in g_row. A stacked row puts the
-    // control under the text, for controls too wide to share the line.
-    ImVec2 LayoutRow(const RowText& text, const float leadingWidth, const float controlWidth, const float controlHeight, const bool stacked, const bool deferText = false) {
-        const ImVec2 origin = Floor(ImGui::GetCursorScreenPos());
-        const float width = (std::max)(1.0f, ImGui::GetContentRegionAvail().x);
-        const float padding = RowPadding();
-        const float leading = leadingWidth > 0.0f ? leadingWidth + std::round(FontSize() * 0.6f) : 0.0f;
-        const float textWidth = (std::max)(1.0f, stacked || controlWidth <= 0.0f ? width - leading : width - leading - controlWidth - RowGap());
-        const float blockHeight = LabelBlockHeight(text, textWidth);
-
-        float height;
-        ImVec2 textPosition;
-        ImVec2 control;
-        if (stacked) {
-            const float textGap = blockHeight > 0.0f ? std::round(padding * 0.8f) : 0.0f;
-            height = padding + blockHeight + textGap + controlHeight + padding;
-            textPosition = ImVec2(origin.x + leading, origin.y + padding);
-            control = ImVec2(origin.x + leading, origin.y + padding + blockHeight + textGap);
-        } else {
-            height = std::round((std::max)(RowMinHeight(), (std::max)(blockHeight, controlHeight) + padding * 2.0f));
-            textPosition = ImVec2(origin.x + leading, origin.y + (height - blockHeight) * 0.5f);
-            control = ImVec2(origin.x + width - controlWidth, origin.y + (height - controlHeight) * 0.5f);
-        }
-
-        RowDivider(origin);
-        g_row = {origin, width, height, ImVec2(origin.x + leadingWidth * 0.5f, origin.y + height * 0.5f), textPosition, textWidth};
-        if (HasInfo(text)) {
-            g_row.info = text.info;
-            g_row.infoId = ImGui::GetID(text.label);
-            g_row.infoCenter = InfoCenter(text, Floor(textPosition), textWidth);
-        }
-        SearchRow(text, control, ImVec2(controlWidth, controlHeight));
-        if (!deferText) DrawLabelBlock(text, textPosition, textWidth);
-        control = Floor(control);
-        ImGui::SetCursorScreenPos(control);
-        return control;
     }
 
     // Claims the row's space. The row's control stays the last item, so
@@ -524,34 +355,8 @@ namespace {
         return pressed;
     }
 
-    // Hover and press fill for clickable rows, inset so it never touches the
-    // list's rounded corners.
-    void RowHighlight(const bool hovered, const bool held) {
-        if (!hovered && !held) return;
-        ImGuiWindow* window = ImGui::GetCurrentWindow();
-        const bool inSection = CurrentSection() != nullptr;
-        const float left = inSection ? window->Pos.x + 5.0f : g_row.origin.x - 6.0f;
-        const float right = inSection ? window->Pos.x + window->Size.x - 5.0f : g_row.origin.x + g_row.width + 6.0f;
-        window->DrawList->AddRectFilled(ImVec2(left, g_row.origin.y + 3.0f), ImVec2(right, g_row.origin.y + g_row.height - 3.0f), Col(held ? Palette::FillHover : Palette::BoxHover), Metrics::ControlRounding);
-    }
-
-    int NextUntitledSection() {
-        struct Counter {
-            int frame = -1;
-            int count = 0;
-        };
-        static std::unordered_map<ImGuiID, Counter> counters;
-        Counter& counter = counters[ImGui::GetCurrentWindow()->ID];
-        if (counter.frame != ImGui::GetFrameCount()) {
-            counter.frame = ImGui::GetFrameCount();
-            counter.count = 0;
-        }
-        return counter.count++;
-    }
-
-    void GroupTitle(const char* text, const float above, const char* info = nullptr) {
+    void GroupTitle(const char* text, const char* info) {
         const float size = SmallSize();
-        if (above > 0.0f) ImGui::Dummy(ImVec2(0.0f, above));
         const ImVec2 position = Floor(ImGui::GetCursorScreenPos());
         ImFont* font = OverlayMenuTheme::StrongFont();
         const float width = TextWidth(font, size, text);
@@ -562,38 +367,6 @@ namespace {
     }
 
     // ---- Controls ------------------------------------------------------
-
-    // While a slider is dragged, its value follows how far the pointer moves
-    // on screen, measured against the track's length on screen, rather than
-    // where the pointer is over the track. The size slider zooms the menu,
-    // track included, so the track can move under a pointer that holds
-    // still. Past an end, the value waits there until the pointer comes back.
-    struct SliderDrag {
-        ImGuiID id = 0;
-        float value = 0.0f;
-        float pointerX = 0.0f;
-    };
-
-    SliderDrag g_sliderDrag;
-
-    // Call right after the slider's item while the mouse drags it. `travel`
-    // is the knob's travel in interface units.
-    void FollowSliderDrag(const ImGuiID id, float* value, const float minimum, const float maximum, const float travel) {
-        const ImGuiIO& io = ImGui::GetIO();
-        const float scale = io.DisplayFramebufferScale.x;
-        ImVec2 pointer;
-        const bool moved = UiScale::PointerMove(pointer);
-        // The press leaves the knob where ImGui put it.
-        if (ImGui::IsItemActivated() || g_sliderDrag.id != id) {
-            g_sliderDrag = {id, *value, moved ? pointer.x : std::round(io.MousePos.x * scale)};
-            return;
-        }
-        if (moved && travel > 0.0f) {
-            g_sliderDrag.value += (pointer.x - g_sliderDrag.pointerX) / (travel * scale) * (maximum - minimum);
-            g_sliderDrag.pointerX = pointer.x;
-        }
-        *value = std::clamp(g_sliderDrag.value, minimum, maximum);
-    }
 
     int* g_activeHotkeyBinding = nullptr;
     bool g_waitingForHotkeyRelease = false;
@@ -649,9 +422,6 @@ namespace {
         const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 5.0f);
         draw->AddRect(ImVec2(around.Min.x - 2.0f, around.Min.y - 2.0f), ImVec2(around.Max.x + 2.0f, around.Max.y + 2.0f), ImGui::GetColorU32(ImGuiCol_SliderGrab, 0.45f + 0.55f * pulse), rounding + 2.0f, 0, 2.0f);
     }
-
-    // Label of the KeybindRow being drawn, which the capture sheet names.
-    const char* g_hotkeyAction = nullptr;
 
     // The sheet's buttons from the previous frame. They are hit-tested
     // against raw input like the capture itself, so a click on them acts
@@ -747,53 +517,6 @@ namespace {
         }
         ImGui::End();
         ImGui::PopStyleVar(3);
-    }
-
-    float SwitchWidth() {
-        return std::round(ImGui::GetFrameHeight() * 1.72f);
-    }
-
-    struct SwitchMotion {
-        float position = 0.0f;
-        float velocity = 0.0f;
-        float stretch = 0.0f;
-    };
-
-    // The knob travels on a critically damped spring and, as on iOS, widens
-    // toward its destination while the switch is held.
-    void DrawSwitch(const ImGuiID id, const bool on, const ImVec2 minimum, const bool hovered, const bool held) {
-        static std::unordered_map<ImGuiID, SwitchMotion> motions;
-        const float target = on ? 1.0f : 0.0f;
-        auto [iterator, inserted] = motions.try_emplace(id, SwitchMotion{target, 0.0f, 0.0f});
-        SwitchMotion& motion = iterator->second;
-        const bool reduce = OverlayMenuTheme::ReduceMotion();
-        if (reduce) {
-            motion.position = target;
-            motion.velocity = 0.0f;
-        } else if (!inserted) {
-            OverlayMenuTheme::Spring(motion.position, motion.velocity, target, 0.24f);
-            motion.position = Clamp01(motion.position);
-        }
-        motion.stretch += ((held && !reduce ? 1.0f : 0.0f) - motion.stretch) * Clamp01(OverlayMenuTheme::FrameDelta() * 22.0f);
-
-        const float height = ImGui::GetFrameHeight();
-        const float width = SwitchWidth();
-        const ImVec2 maximum(minimum.x + width, minimum.y + height);
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        ImU32 track = Lerp(Palette::TrackOff, AccentRaw(), motion.position);
-        if (hovered) track = Lerp(track, IM_COL32(255, 255, 255, 255), 0.07f);
-        draw->AddRectFilled(minimum, maximum, Col(track), height * 0.5f);
-
-        constexpr float inset = 2.5f;
-        const float radius = height * 0.5f - inset;
-        const float extra = motion.stretch * height * 0.3f;
-        const float travel = width - (inset + radius) * 2.0f;
-        const float centerX = minimum.x + inset + radius + travel * motion.position;
-        const float left = centerX - radius - extra * motion.position;
-        const float right = centerX + radius + extra * (1.0f - motion.position);
-        const float centerY = minimum.y + height * 0.5f;
-        draw->AddRectFilled(ImVec2(left, centerY - radius + 1.0f), ImVec2(right, centerY + radius + 1.0f), Col(Palette::KnobShadow), radius);
-        draw->AddRectFilled(ImVec2(left, centerY - radius), ImVec2(right, centerY + radius), Col(Palette::Knob), radius);
     }
 
     void PlaySwitchSound(const bool* value) {
@@ -920,69 +643,7 @@ namespace {
         return clamped;
     }
 
-    // Selectable tile. An action tile keeps its label in the accent colour so
-    // it reads as a button among plain choices.
-    bool Tile(const char* strId, const char* label, const bool selected, const ImVec2& size, const UiWidgets::TileIconFn icon, const int iconValue, const bool action) {
-        if (!strId) return false;
-
-        ImGui::PushID(strId);
-        const ImVec2 position = ImGui::GetCursorScreenPos();
-        const ImGuiID id = ImGui::GetID("##choice");
-        const bool clicked = ImGui::InvisibleButton("##choice", size);
-        const bool hovered = ImGui::IsItemHovered();
-        if (ImGui::IsItemActivated()) UiFeedback::Play(UiFeedback::Sound::Click);
-        if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-
-        ImVec2 minimum = position;
-        ImVec2 maximum(position.x + size.x, position.y + size.y);
-        PressBounds(id, ImGui::IsItemActive(), minimum, maximum);
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        constexpr float rounding = Metrics::ControlRounding + 1.0f;
-        const ImU32 background = selected ? Lerp(Palette::Fill, AccentRaw(), 0.22f) : (hovered ? Palette::FillHover : Palette::Fill);
-        draw->AddRectFilled(minimum, maximum, Col(background), rounding);
-        if (selected) draw->AddRect(ImVec2(minimum.x + 1.0f, minimum.y + 1.0f), ImVec2(maximum.x - 1.0f, maximum.y - 1.0f), AccentColor(), rounding - 1.0f, 0, 2.0f);
-
-        const ImU32 content = selected || action ? AccentBrightColor() : Col(hovered ? Palette::Text : Palette::IconIdle);
-        const ImVec2 center((minimum.x + maximum.x) * 0.5f, (minimum.y + maximum.y) * 0.5f);
-        if (icon) {
-            icon(draw, center, (std::min)(maximum.x - minimum.x, maximum.y - minimum.y) * 0.24f, content, iconValue);
-            if (label && hovered) UiWidgets::Tooltip(label);
-        } else if (label) {
-            ImFont* font = selected || action ? OverlayMenuTheme::StrongFont() : ImGui::GetFont();
-            const float width = TextWidth(font, FontSize(), label);
-            draw->PushClipRect(minimum, maximum, true);
-            draw->AddText(font, FontSize(), Floor(ImVec2(center.x - width * 0.5f, center.y - FontSize() * 0.5f)), content, label);
-            draw->PopClipRect();
-        }
-        ImGui::RenderNavCursor(ImRect(position, ImVec2(position.x + size.x, position.y + size.y)), id);
-        ImGui::PopID();
-        return clicked;
-    }
-
-    // ---- Columns and scrolling -----------------------------------------
-
-    struct ColumnsFrame {
-        bool sideBySide = false;
-        int index = 0;
-        float width = 0.0f;
-        float gap = 0.0f;
-    };
-
-    constexpr int kMaxColumnDepth = 4;
-    ColumnsFrame g_columns[kMaxColumnDepth];
-    int g_columnDepth = 0;
-
-    void BeginColumnChild(const ColumnsFrame& frame) {
-        ImGui::PushID(frame.index);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-        ImGui::BeginChild("##column", ImVec2(frame.width, 0.0f), ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        ImGui::PopStyleVar();
-    }
-
-    void EndColumnChild() {
-        ImGui::EndChild();
-        ImGui::PopID();
-    }
+    // ---- Scrolling -------------------------------------------------------
 
     struct SmoothScroll {
         // The child window from the previous frame.
@@ -1258,10 +919,6 @@ namespace UiWidgets {
         menu->StateStorage.SetFloat(ToolbarLeftKey(menu), left);
     }
 
-    bool SearchViews(const char* const* names, const int count, int* view) {
-        return FollowSearchViews(names, count, view);
-    }
-
     bool ReadingForSearch() {
         const MenuSearch::Link* link = SearchLink();
         return link && link->reading;
@@ -1293,14 +950,6 @@ namespace UiWidgets {
     bool PageHeader(const char* title, const HeaderView* views, const int viewCount, int* view, bool* enabled, const char* help, const bool canToggle) {
         if (!views || viewCount <= 0 || !view) return PageHeader(title, enabled, help, canToggle);
         return DrawPageHeader(title, enabled, help, canToggle, {std::span(views, static_cast<std::size_t>((std::min)(viewCount, kMostHeaderViews))), view});
-    }
-
-    bool PageHeader(const char* title, const char*, bool* enabled, const char* help, const bool canToggle) {
-        return PageHeader(title, enabled, help, canToggle);
-    }
-
-    bool PageHeader(const char* title, const char*, const char* const* views, const int viewCount, int* view) {
-        return PageHeader(title, views, viewCount, view);
     }
 
     // ---- The page's grid -------------------------------------------------
@@ -1451,78 +1100,6 @@ namespace UiWidgets {
         ImGui::GetCurrentWindow()->StateStorage.SetVoidPtr(GroupColumnsKey(), nullptr);
     }
 
-    void BeginSection(const char* title, const char* info) {
-        NextGroup();
-        const bool titled = title && *title;
-        if (titled) {
-            ImGui::Dummy(ImVec2(0.0f, std::round(FontSize() * 0.4f)));
-            ImGui::PushID(title);
-        } else {
-            ImGui::PushID(NextUntitledSection());
-        }
-
-        const SharedColumn column = OpenSharedColumn(ImGui::GetContentRegionAvail().x);
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::ColorConvertU32ToFloat4(ShownInResult() ? IM_COL32(0, 0, 0, 0) : Palette::BoxBg));
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, Metrics::CardRounding);
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Metrics::CardPadding, 0.0f));
-        ImGui::BeginChild("##section", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        ImGui::PopStyleVar(3);
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
-
-        ImGuiWindow* window = ImGui::GetCurrentWindow();
-        if (g_sectionDepth < kMaxSections) g_sections[g_sectionDepth] = {window, 0, false, column, 0.0f, column.stacked, false, column.stackedWidth};
-        ++g_sectionDepth;
-        g_sectionTitle = titled ? title : nullptr;
-        if (titled) GroupTitle(title, RowPadding() + 3.0f, info);
-    }
-
-    void EndSection(const char* footer) {
-        g_sectionTitle = nullptr;
-        if (g_sectionDepth > 0) {
-            --g_sectionDepth;
-            if (g_sectionDepth < kMaxSections) {
-                const SectionFrame& frame = g_sections[g_sectionDepth];
-                ImGuiStorage& storage = *frame.column.storage;
-                storage.SetFloat(frame.column.widestKey, (std::max)(storage.GetFloat(frame.column.widestKey, 0.0f), frame.widest));
-                if (frame.tooWide) storage.SetBool(frame.column.tooWideKey, true);
-                storage.SetFloat(frame.column.stackedWidestKey, (std::max)(storage.GetFloat(frame.column.stackedWidestKey, 0.0f), frame.stackedWidest));
-            }
-        }
-        ImGui::PopStyleVar();
-        DrawRim();
-        ImGui::EndChild();
-        ImGui::PopStyleColor();
-        ImGui::PopID();
-
-        if (!footer || !*footer) return;
-        const float width = ImGui::GetContentRegionAvail().x - Metrics::CardPadding * 2.0f;
-        const float wrap = ProseWidth(width);
-        const ImVec2 cursor = ImGui::GetCursorScreenPos();
-        ImGui::SetCursorScreenPos(ImVec2(cursor.x, cursor.y - ImGui::GetStyle().ItemSpacing.y + 6.0f));
-        const ImVec2 position = Floor(ImGui::GetCursorScreenPos());
-        ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), SmallSize(), ImVec2(position.x + Metrics::CardPadding, position.y), Col(Palette::TextMuted), footer, nullptr, wrap);
-        ImGui::Dummy(ImVec2(width, WrappedHeight(ImGui::GetFont(), SmallSize(), footer, wrap)));
-    }
-
-    void BeginBlock() {
-        RowDivider(ImGui::GetCursorScreenPos());
-        if (SectionFrame* section = CurrentSection()) section->inBlock = true;
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10.0f, 8.0f));
-        ImGui::Dummy(ImVec2(0.0f, (std::max)(0.0f, RowPadding() + 2.0f - 8.0f)));
-    }
-
-    void EndBlock() {
-        ImGui::PopStyleVar();
-        ImGui::Dummy(ImVec2(0.0f, (std::max)(0.0f, RowPadding() + 2.0f - 8.0f)));
-        if (g_sectionDepth > 0 && g_sectionDepth <= kMaxSections && g_sections[g_sectionDepth - 1].window == ImGui::GetCurrentWindow()) g_sections[g_sectionDepth - 1].inBlock = false;
-    }
-
-    void SectionHeader(const char* text, const char* info) {
-        if (!text || !*text) return;
-        GroupTitle(text, std::round(FontSize() * 0.7f), info);
-    }
-
     void SubHeader(const char* text) {
         if (!text || !*text) return;
         const float size = SmallSize();
@@ -1554,16 +1131,6 @@ namespace UiWidgets {
 
     void Caption(const char* text) {
         if (!text || !*text) return;
-        if (CurrentSection()) {
-            const ImVec2 origin = Floor(ImGui::GetCursorScreenPos());
-            const float width = ImGui::GetContentRegionAvail().x;
-            const float wrap = ProseWidth(width);
-            const float height = WrappedHeight(ImGui::GetFont(), SmallSize(), text, wrap) + RowPadding() * 2.0f;
-            RowDivider(origin);
-            ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), SmallSize(), ImVec2(origin.x, origin.y + RowPadding()), Col(Palette::TextMuted), text, nullptr, wrap);
-            ImGui::Dummy(ImVec2(width, height));
-            return;
-        }
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(Palette::TextMuted));
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ProseWidth(ImGui::GetContentRegionAvail().x));
         ImGui::TextUnformatted(text);
@@ -1681,27 +1248,19 @@ namespace UiWidgets {
         if (!text) return;
         const float radius = std::round(FontSize() * 0.25f);
         const bool alarming = tone == Tone::Warning || tone == Tone::Danger;
-        const RowText rowText{text, detail, alarming ? ToneColor(tone) : Palette::Text, nullptr};
+        const RowText rowText{text, detail, alarming ? ToneColor(tone) : Palette::Text};
         // The text starts at the indent of dependent options, so actions
         // indented under a status line up with it.
         const float gap = std::round(FontSize() * 0.6f);
         const float dotColumn = (std::max)(radius * 2.0f, Metrics::RevealIndent - gap);
-        if (CurrentSection()) {
-            LayoutRow(rowText, dotColumn, 0.0f, 0.0f, false);
-        } else {
-            // Outside a list the status keeps to its text height, with the
-            // dot beside the first line.
-            const ImVec2 origin = Floor(ImGui::GetCursorScreenPos());
-            const float width = ImGui::GetContentRegionAvail().x;
-            const float leading = dotColumn + gap;
-            const float height = LabelBlockHeight(rowText, width - leading);
-            DrawLabelBlock(rowText, ImVec2(origin.x + leading, origin.y), width - leading);
-            g_row = {origin, width, height, ImVec2(origin.x + dotColumn * 0.5f, origin.y + std::round(FontSize() * 0.55f)), ImVec2(origin.x + leading, origin.y), width - leading};
-        }
+        const float leading = dotColumn + gap;
+        const ImVec2 origin = Floor(ImGui::GetCursorScreenPos());
+        const float width = ImGui::GetContentRegionAvail().x;
+        DrawLabelBlock(rowText, ImVec2(origin.x + leading, origin.y), width - leading);
         // Only work in progress pulses; a settled state is still.
         const float breathe = pulse ? 0.35f + 0.65f * (0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 3.0f)) : 1.0f;
-        ImGui::GetWindowDrawList()->AddCircleFilled(g_row.leading, radius, ImGui::GetColorU32(ToneColor(tone), breathe), 16);
-        FinishRow();
+        ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(origin.x + dotColumn * 0.5f, origin.y + std::round(FontSize() * 0.55f)), radius, ImGui::GetColorU32(ToneColor(tone), breathe), 16);
+        ImGui::Dummy(ImVec2(width, LabelBlockHeight(rowText, width - leading)));
     }
 
     void Notice(const Tone tone, const char* title, const char* body) {
@@ -1773,58 +1332,6 @@ namespace UiWidgets {
         return pressed;
     }
 
-    bool BeginCard(const char* id, const ImVec2& size, const ImU32 accent, const ImGuiWindowFlags flags) {
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, Metrics::CardRounding);
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Metrics::CardPadding, Metrics::CardPadding - 2.0f));
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::ColorConvertU32ToFloat4(ShownInResult() ? IM_COL32(0, 0, 0, 0) : accent ? Lerp(Palette::BoxBg, accent, 0.1f) : Palette::BoxBg));
-
-        ImGuiChildFlags childFlags = ImGuiChildFlags_AlwaysUseWindowPadding;
-        ImGuiWindowFlags windowFlags = flags;
-        if (size.y == 0.0f) {
-            childFlags |= ImGuiChildFlags_AutoResizeY;
-            windowFlags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
-        }
-        return ImGui::BeginChild(id, size, childFlags, windowFlags);
-    }
-
-    void EndCard() {
-        DrawRim();
-        ImGui::EndChild();
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar(3);
-    }
-
-    bool BeginColumns(const char* id, const int count, const float minimumColumnWidth) {
-        ColumnsFrame frame;
-        frame.gap = std::round(FontSize() * 1.4f);
-        const float available = ImGui::GetContentRegionAvail().x;
-        frame.sideBySide = count > 1 && available >= minimumColumnWidth * static_cast<float>(count) + frame.gap * static_cast<float>(count - 1);
-        frame.width = std::floor((available - frame.gap * static_cast<float>(count - 1)) / static_cast<float>((std::max)(count, 1)));
-        ImGui::PushID(id);
-        if (g_columnDepth < kMaxColumnDepth) g_columns[g_columnDepth] = frame;
-        ++g_columnDepth;
-        if (frame.sideBySide) BeginColumnChild(frame);
-        return frame.sideBySide;
-    }
-
-    void NextColumn() {
-        if (g_columnDepth == 0 || g_columnDepth > kMaxColumnDepth) return;
-        ColumnsFrame& frame = g_columns[g_columnDepth - 1];
-        if (!frame.sideBySide) return;
-        EndColumnChild();
-        ImGui::SameLine(0.0f, frame.gap);
-        ++frame.index;
-        BeginColumnChild(frame);
-    }
-
-    void EndColumns() {
-        if (g_columnDepth == 0) return;
-        if (g_columnDepth <= kMaxColumnDepth && g_columns[g_columnDepth - 1].sideBySide) EndColumnChild();
-        --g_columnDepth;
-        ImGui::PopID();
-    }
-
     void DrawShadow(ImDrawList* draw, const ImVec2& minimum, const ImVec2& maximum, const float rounding, const float strength) {
         // Stacked translucent shapes, each a little larger and lower, add up
         // to a shadow that is darkest near the edge and falls toward the
@@ -1853,25 +1360,6 @@ namespace UiWidgets {
     }
 
     // ---- Controls ------------------------------------------------------
-
-    bool ToggleSwitch(const char* strId, bool* value) {
-        if (!strId || !value) return false;
-
-        ImGui::PushID(strId);
-        const ImGuiID id = ImGui::GetID("##toggle");
-        const ImVec2 position = ImGui::GetCursorScreenPos();
-        const bool keyed = SwitchKeyed(*value);
-        const bool pressed = ImGui::InvisibleButton("##toggle", ImVec2(SwitchWidth(), ImGui::GetFrameHeight())) || keyed;
-        const bool hovered = ImGui::IsItemHovered();
-        const bool held = ImGui::IsItemActive();
-        if (ImGui::IsItemActivated() || keyed) PlaySwitchSound(value);
-        if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        if (pressed) *value = !*value;
-        DrawSwitch(id, *value, position, hovered, held);
-        ImGui::RenderNavCursor(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()), id);
-        ImGui::PopID();
-        return pressed;
-    }
 
     bool Button(const char* label, const ImVec2& size, const ButtonKind kind) {
         return DrawButton(label, size, false, kind);
@@ -2048,11 +1536,10 @@ namespace UiWidgets {
         return done;
     }
 
-    bool HotkeyButton(const char* strId, int& value, const float width, const HotkeyKind kind) {
-        if (!strId) return false;
-
+    // A keycap that shows the bound key; click it, then press a key. `action`
+    // is what the key is for, which the sheet asking for it names.
+    static bool HotkeyButton(const char* action, int& value, const float width, const HotkeyKind kind) {
         BeginHotkeyFrame();
-        ImGui::PushID(strId);
         const bool listening = g_activeHotkeyBinding == &value;
         const std::string text = listening ? "Press a key..." : InputBinding::Name(value);
 
@@ -2114,9 +1601,7 @@ namespace UiWidgets {
                 }
             }
         }
-        if (g_activeHotkeyBinding == &value) DrawCaptureSheet(g_hotkeyAction, value, kind);
-
-        ImGui::PopID();
+        if (g_activeHotkeyBinding == &value) DrawCaptureSheet(action, value, kind);
         return changed;
     }
 
@@ -2311,233 +1796,40 @@ namespace UiWidgets {
     }
 
     bool ChoiceTile(const char* strId, const char* label, const bool selected, const ImVec2& size, const TileIconFn icon, const int iconValue) {
-        return Tile(strId, label, selected, size, icon, iconValue, false);
-    }
+        if (!strId) return false;
 
-    bool ActionTile(const char* strId, const char* label, const bool selected, const ImVec2& size) {
-        return Tile(strId, label, selected, size, nullptr, 0, true);
-    }
+        ImGui::PushID(strId);
+        const ImVec2 position = ImGui::GetCursorScreenPos();
+        const ImGuiID id = ImGui::GetID("##choice");
+        const bool clicked = ImGui::InvisibleButton("##choice", size);
+        const bool hovered = ImGui::IsItemHovered();
+        if (ImGui::IsItemActivated()) UiFeedback::Play(UiFeedback::Sound::Click);
+        if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
-    namespace {
-        // Returns whether the card was clicked, selected or not.
-        bool Card(const char* strId, const char* title, const char* detail, const char* description, const bool selected, const ImVec2& size, const TileIconFn icon, const int iconValue, const bool soundWhenSelected) {
-            if (!strId || !title) return false;
+        ImVec2 minimum = position;
+        ImVec2 maximum(position.x + size.x, position.y + size.y);
+        PressBounds(id, ImGui::IsItemActive(), minimum, maximum);
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        constexpr float rounding = Metrics::ControlRounding + 1.0f;
+        const ImU32 background = selected ? Lerp(Palette::Fill, AccentRaw(), 0.22f) : (hovered ? Palette::FillHover : Palette::Fill);
+        draw->AddRectFilled(minimum, maximum, Col(background), rounding);
+        if (selected) draw->AddRect(ImVec2(minimum.x + 1.0f, minimum.y + 1.0f), ImVec2(maximum.x - 1.0f, maximum.y - 1.0f), AccentColor(), rounding - 1.0f, 0, 2.0f);
 
-            const float padding = std::round(FontSize() * 0.8f);
-            const float iconSize = std::round(FontSize() * 0.6f);
-            const float iconHeight = icon ? std::round(iconSize * 2.0f) : 0.0f;
-            const float iconGap = icon ? std::round(FontSize() * 0.5f) : 0.0f;
-            const float detailGap = detail ? std::round(FontSize() * 0.15f) : 0.0f;
-            const float contentHeight = iconHeight + iconGap + FontSize() + (detail ? detailGap + SmallSize() : 0.0f);
-            const ImVec2 cardSize(size.x, size.y > 0.0f ? size.y : contentHeight + padding * 2.0f);
-
-            ImGui::PushID(strId);
-            const ImVec2 position = ImGui::GetCursorScreenPos();
-            const ImGuiID id = ImGui::GetID("##card");
-            const bool clicked = ImGui::InvisibleButton("##card", cardSize);
-            const bool hovered = ImGui::IsItemHovered();
-            if (ImGui::IsItemActivated() && (soundWhenSelected || !selected)) UiFeedback::Play(UiFeedback::Sound::Click);
-            if (hovered) {
-                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                Tooltip(description);
-            }
-
-            ImVec2 minimum = position;
-            ImVec2 maximum(position.x + cardSize.x, position.y + cardSize.y);
-            PressBounds(id, ImGui::IsItemActive(), minimum, maximum);
-            ImDrawList* draw = ImGui::GetWindowDrawList();
-            constexpr float rounding = Metrics::ControlRounding + 1.0f;
-            const ImU32 background = selected ? Lerp(Palette::Fill, AccentRaw(), 0.22f) : (hovered ? Palette::FillHover : Palette::Fill);
-            draw->AddRectFilled(minimum, maximum, Col(background), rounding);
-            if (selected) draw->AddRect(ImVec2(minimum.x + 1.0f, minimum.y + 1.0f), ImVec2(maximum.x - 1.0f, maximum.y - 1.0f), AccentColor(), rounding - 1.0f, 0, 2.0f);
-
-            const float centerX = (minimum.x + maximum.x) * 0.5f;
-            float y = std::round((minimum.y + maximum.y - contentHeight) * 0.5f);
+        const ImU32 content = selected ? AccentBrightColor() : Col(hovered ? Palette::Text : Palette::IconIdle);
+        const ImVec2 center((minimum.x + maximum.x) * 0.5f, (minimum.y + maximum.y) * 0.5f);
+        if (icon) {
+            icon(draw, center, (std::min)(maximum.x - minimum.x, maximum.y - minimum.y) * 0.24f, content, iconValue);
+            if (label && hovered) Tooltip(label);
+        } else if (label) {
+            ImFont* font = selected ? OverlayMenuTheme::StrongFont() : ImGui::GetFont();
+            const float width = TextWidth(font, FontSize(), label);
             draw->PushClipRect(minimum, maximum, true);
-            if (icon) {
-                icon(draw, ImVec2(centerX, y + iconHeight * 0.5f), iconSize, selected ? AccentBrightColor() : Col(hovered ? Palette::Text : Palette::IconIdle), iconValue);
-                y += iconHeight + iconGap;
-            }
-            ImFont* titleFont = OverlayMenuTheme::StrongFont();
-            draw->AddText(titleFont, FontSize(), Floor(ImVec2(centerX - TextWidth(titleFont, FontSize(), title) * 0.5f, y)), selected ? AccentBrightColor() : Col(Palette::Text), title);
-            if (detail) {
-                y += FontSize() + detailGap;
-                draw->AddText(ImGui::GetFont(), SmallSize(), Floor(ImVec2(centerX - TextWidth(ImGui::GetFont(), SmallSize(), detail) * 0.5f, y)), Col(Palette::TextMuted), detail);
-            }
+            draw->AddText(font, FontSize(), Floor(ImVec2(center.x - width * 0.5f, center.y - FontSize() * 0.5f)), content, label);
             draw->PopClipRect();
-            ImGui::RenderNavCursor(ImRect(position, ImVec2(position.x + cardSize.x, position.y + cardSize.y)), id);
-            ImGui::PopID();
-            return clicked;
         }
-    } // namespace
-
-    bool ChoiceCard(const char* strId, const char* title, const char* detail, const char* description, const bool selected, const ImVec2& size, const TileIconFn icon, const int iconValue) {
-        return Card(strId, title, detail, description, selected, size, icon, iconValue, false) && !selected;
-    }
-
-    bool ToggleCard(const char* strId, const char* title, const char* detail, bool* value, const ImVec2& size, const TileIconFn icon, const int iconValue) {
-        if (!value || !Card(strId, title, detail, nullptr, *value, size, icon, iconValue, true)) return false;
-        *value = !*value;
-        return true;
-    }
-
-    // ---- Rows ----------------------------------------------------------
-
-    bool SwitchRow(const char* label, bool* value, const char* help) {
-        if (!label || !value) return false;
-        ImGui::PushID(label);
-        const ImVec2 control = LayoutRow(LabelWithInfo(label, help), 0.0f, SwitchWidth(), ImGui::GetFrameHeight(), false);
-        // The whole row toggles the switch.
-        const ImGuiID id = ImGui::GetID("##row");
-        bool hovered = false;
-        bool held = false;
-        const bool keyed = SwitchKeyed(*value);
-        const bool pressed = RowBehavior(id, &hovered, &held) || keyed;
-        if (ImGui::IsItemActivated() || keyed) PlaySwitchSound(value);
-        if (pressed) *value = !*value;
-        DrawSwitch(id, *value, control, hovered, held);
-        ImGui::RenderNavCursor(ImRect(g_row.origin, ImVec2(g_row.origin.x + g_row.width, g_row.origin.y + g_row.height)), id);
-        SubmitRowInfo();
+        ImGui::RenderNavCursor(ImRect(position, ImVec2(position.x + size.x, position.y + size.y)), id);
         ImGui::PopID();
-        return pressed;
-    }
-
-    bool ButtonRow(const char* label, const char* buttonLabel, const char* help, const bool enabled) {
-        if (!label || !buttonLabel) return false;
-        ImGui::PushID(label);
-        LayoutRow(LabelWithInfo(label, help), 0.0f, ButtonWidth(buttonLabel), ImGui::GetFrameHeight(), false);
-        if (!enabled) ImGui::BeginDisabled();
-        const bool pressed = Button(buttonLabel);
-        if (!enabled) ImGui::EndDisabled();
-        FinishRow();
-        ImGui::PopID();
-        return pressed;
-    }
-
-    namespace {
-        // `writeText(value, buffer, size)` writes the text shown for a value.
-        template<typename WriteText>
-        bool DrawSliderRow(const char* strId, const char* label, float* value, const float minimum, const float maximum, const WriteText& writeText, const char* help) {
-            ImGui::PushID(strId);
-            char valueText[64];
-            char edgeText[64];
-            writeText(*value, valueText, sizeof(valueText));
-            float valueWidth = ImGui::CalcTextSize(valueText).x;
-            writeText(minimum, edgeText, sizeof(edgeText));
-            valueWidth = (std::max)(valueWidth, ImGui::CalcTextSize(edgeText).x);
-            writeText(maximum, edgeText, sizeof(edgeText));
-            // Values get one width unless they need more, so the tracks of a
-            // list end together.
-            valueWidth = std::ceil((std::max)({valueWidth, ImGui::CalcTextSize(edgeText).x, std::round(FontSize() * 3.8f)}));
-
-            const float valueGap = std::round(FontSize() * 0.8f);
-            const float column = ControlColumn(FontSize() * 8.0f + valueGap + valueWidth);
-            const bool stacked = column <= 0.0f;
-            const float sliderWidth = (stacked ? ImGui::GetContentRegionAvail().x : column) - valueGap - valueWidth;
-            const float knobRadius = std::round(FontSize() * 0.6f);
-            const float sliderHeight = (std::max)(knobRadius * 2.0f + 4.0f, FontSize());
-            const ImVec2 position = LayoutRow(LabelWithInfo(label, help), 0.0f, sliderWidth + valueGap + valueWidth, sliderHeight, stacked);
-
-            ImGui::SetNextItemWidth(sliderWidth);
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, (sliderHeight - FontSize()) * 0.5f));
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-            ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, knobRadius * 2.0f);
-            ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0, 0, 0, 0));
-            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(0, 0, 0, 0));
-            ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(0, 0, 0, 0));
-            ImGui::PushStyleColor(ImGuiCol_SliderGrab, IM_COL32(0, 0, 0, 0));
-            ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, IM_COL32(0, 0, 0, 0));
-            const float previous = *value;
-            ImGui::SliderFloat("##slider", value, minimum, maximum, "", ImGuiSliderFlags_NoInput);
-            const bool hovered = ImGui::IsItemHovered();
-            const bool active = ImGui::IsItemActive();
-            ImGui::PopStyleColor(5);
-            ImGui::PopStyleVar(3);
-
-            // ImGui keeps 2 px between the frame and the grab's travel.
-            const float startX = position.x + 2.0f + knobRadius;
-            const float endX = position.x + sliderWidth - 2.0f - knobRadius;
-            if (active && GImGui->ActiveIdSource == ImGuiInputSource_Mouse) FollowSliderDrag(ImGui::GetItemID(), value, minimum, maximum, endX - startX);
-            // In a search result an arrow moves the value a fiftieth of its range.
-            const int key = ResultKey(MenuSearch::ControlSlider);
-            if (key == MenuSearch::KeyBack || key == MenuSearch::KeyForward) *value = std::clamp(*value + (maximum - minimum) * (key == MenuSearch::KeyForward ? 0.02f : -0.02f), minimum, maximum);
-            const bool changed = *value != previous;
-            if (ImGui::IsItemActivated() || changed) UiFeedback::Play(UiFeedback::Sound::Slider);
-            if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-
-            const float centerY = std::floor(position.y + sliderHeight * 0.5f);
-            const float amount = Clamp01(maximum > minimum ? (*value - minimum) / (maximum - minimum) : 0.0f);
-            const float knobX = std::round(startX + (endX - startX) * amount);
-            ImDrawList* draw = ImGui::GetWindowDrawList();
-            constexpr float rail = 4.0f;
-            draw->AddRectFilled(ImVec2(position.x + 2.0f, centerY - rail * 0.5f), ImVec2(position.x + sliderWidth - 2.0f, centerY + rail * 0.5f), Col(Palette::TrackOff), rail * 0.5f);
-            draw->AddRectFilled(ImVec2(position.x + 2.0f, centerY - rail * 0.5f), ImVec2(knobX, centerY + rail * 0.5f), AccentColor(), rail * 0.5f);
-            // The knob keeps its size; holding it deepens its shadow, as if it
-            // were lifted under the pointer.
-            draw->AddCircleFilled(ImVec2(knobX, centerY + 1.0f), knobRadius + (active ? 1.5f : 0.5f), Col(active ? IM_COL32(0, 0, 0, 110) : Palette::KnobShadow), 28);
-            draw->AddCircleFilled(ImVec2(knobX, centerY), knobRadius, Col(hovered || active ? IM_COL32(255, 255, 255, 255) : Palette::Knob), 28);
-
-            writeText(*value, valueText, sizeof(valueText));
-            const float textWidth = ImGui::CalcTextSize(valueText).x;
-            draw->AddText(ImGui::GetFont(), FontSize(), Floor(ImVec2(position.x + sliderWidth + valueGap + valueWidth - textWidth, centerY - FontSize() * 0.5f)), Col(active ? Palette::Text : Palette::TextMuted), valueText);
-            FinishRow();
-            ImGui::PopID();
-            return changed;
-        }
-    } // namespace
-
-    bool SliderRow(const char* strId, const char* label, float* value, const float minimum, const float maximum, const char* valueFormat, const char* help) {
-        if (!strId || !label || !value || !valueFormat) return false;
-        const auto writeText = [valueFormat](const float shown, char* buffer, const std::size_t size) { std::snprintf(buffer, size, valueFormat, shown); };
-        return DrawSliderRow(strId, label, value, minimum, maximum, writeText, help);
-    }
-
-    bool SliderRow(const char* strId, const char* label, float* value, const float minimum, const float maximum, const SliderTextFn valueText, const char* help) {
-        if (!strId || !label || !value || !valueText) return false;
-        return DrawSliderRow(strId, label, value, minimum, maximum, valueText, help);
-    }
-
-    bool SegmentedRow(const char* strId, const char* label, const Segment* segments, const int count, int* selected, const char* help) {
-        if (!label || !segments || count <= 0) return false;
-        ImGui::PushID(strId);
-        const float natural = SegmentedWidth(segments, count);
-        const float available = ImGui::GetContentRegionAvail().x;
-        const float column = ControlColumn(natural);
-        const bool stacked = column <= 0.0f;
-        float width = column;
-        if (stacked) {
-            width = (std::max)(natural, available * 0.6f);
-            if (SectionFrame* section = CurrentSection()) {
-                section->stackedWidest = (std::max)(section->stackedWidest, width);
-                width = (std::max)(width, section->stackedWidth);
-            }
-            width = (std::min)(available, width);
-        }
-        LayoutRow(LabelWithInfo(label, help), 0.0f, width, ImGui::GetFrameHeight(), stacked);
-        const bool changed = Segmented(strId, segments, count, selected, width);
-        FinishRow();
-        ImGui::PopID();
-        return changed;
-    }
-
-    bool SegmentedRow(const char* strId, const char* label, const char* const* labels, const int count, int* selected, const char* help) {
-        if (!labels) return false;
-        Segment segments[kMaxSegments];
-        return SegmentedRow(strId, label, segments, ToSegments(labels, count, segments), selected, help);
-    }
-
-    bool KeybindRow(const char* label, const char* strId, int& value, const char* help, const HotkeyKind kind) {
-        if (!label || !strId) return false;
-        ImGui::PushID(strId);
-        const float column = ControlColumn(kHotkeyButtonWidth);
-        const float width = column > 0.0f ? column : kHotkeyButtonWidth;
-        LayoutRow(LabelWithInfo(label, help), 0.0f, width, ImGui::GetFrameHeight(), column <= 0.0f);
-        g_hotkeyAction = label;
-        const bool changed = HotkeyButton(strId, value, width, kind);
-        g_hotkeyAction = nullptr;
-        FinishRow();
-        ImGui::PopID();
-        return changed;
+        return clicked;
     }
 
     namespace {
@@ -2562,82 +1854,25 @@ namespace UiWidgets {
         }
     } // namespace
 
-    bool ColorRow(const char* strId, const char* label, float* color, const bool alpha, const char* help) {
-        if (!strId || !label || !color) return false;
+    void BeginRow(const char* label, const char* help, const float controlWidth) {
+        const RowText text{label, nullptr, Palette::Text, help};
+        const ImVec2 origin = Floor(ImGui::GetCursorScreenPos());
+        const float width = (std::max)(1.0f, ImGui::GetContentRegionAvail().x);
+        const float controlHeight = ImGui::GetFrameHeight();
+        const float textWidth = (std::max)(1.0f, width - controlWidth - RowGap());
+        const float textHeight = LabelBlockHeight(text, textWidth);
+        const float height = std::round((std::max)(RowMinHeight(), (std::max)(textHeight, controlHeight) + RowPadding() * 2.0f));
+        const ImVec2 textPosition = Floor(ImVec2(origin.x, origin.y + (height - textHeight) * 0.5f));
+        const ImVec2 control = Floor(ImVec2(origin.x + width - controlWidth, origin.y + (height - controlHeight) * 0.5f));
 
-        ImGui::PushID(strId);
-        const float height = ImGui::GetFrameHeight();
-        const ImVec2 size(std::round(height * 1.6f), height);
-        const ImVec2 position = LayoutRow(LabelWithInfo(label, help), 0.0f, size.x, size.y, false);
-        const ImGuiID id = ImGui::GetID("##swatch");
-        const bool pressed = ImGui::InvisibleButton("##swatch", size);
-        const bool hovered = ImGui::IsItemHovered();
-        const bool active = ImGui::IsItemActive();
-        if (ImGui::IsItemActivated()) UiFeedback::Play(UiFeedback::Sound::Click);
-        if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-
-        // A colour well: the colour inset in a rounded frame of control fill.
-        ImVec2 minimum = position;
-        ImVec2 maximum(position.x + size.x, position.y + size.y);
-        PressBounds(id, active, minimum, maximum);
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        constexpr float rounding = Metrics::ControlRounding;
-        draw->AddRectFilled(minimum, maximum, Col(hovered || active ? Palette::FillHover : Palette::Fill), rounding);
-        const ImU32 value = ColorValue(color, alpha);
-        const ImVec2 swatchMinimum(minimum.x + 3.0f, minimum.y + 3.0f);
-        const ImVec2 swatchMaximum(maximum.x - 3.0f, maximum.y - 3.0f);
-        // The checkerboard shows the colour's own transparency only; a menu
-        // fading in or out must not bring it up behind an opaque colour.
-        if ((value & IM_COL32_A_MASK) == IM_COL32_A_MASK) {
-            draw->AddRectFilled(swatchMinimum, swatchMaximum, Col(value), rounding - 2.0f);
-        } else {
-            ImGui::RenderColorRectWithAlphaCheckerboard(draw, swatchMinimum, swatchMaximum, value, (swatchMaximum.y - swatchMinimum.y) * 0.5f, ImVec2(0.0f, 0.0f), rounding - 2.0f);
+        g_row = {origin, width, height};
+        if (HasInfo(text)) {
+            g_row.info = help;
+            g_row.infoId = ImGui::GetID(label);
+            g_row.infoCenter = InfoCenter(text, textPosition, textWidth);
         }
-        ImGui::RenderNavCursor(ImRect(position, ImVec2(position.x + size.x, position.y + size.y)), id);
-        if (pressed) ImGui::OpenPopup("##picker");
-        const bool changed = ColorPopup(color, alpha);
-        FinishRow();
-        ImGui::PopID();
-        return changed;
-    }
-
-    void ValueRow(const char* label, const char* value, const char* help, const ImU32 valueColor) {
-        if (!label) return;
-        const char* text = value ? value : "";
-        const float available = ImGui::GetContentRegionAvail().x;
-        const float valueWidth = std::ceil((std::min)(ImGui::CalcTextSize(text).x, available * 0.55f));
-        const ImVec2 position = LayoutRow(LabelWithInfo(label, help), 0.0f, valueWidth, FontSize(), false);
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        draw->PushClipRect(position, ImVec2(position.x + valueWidth, position.y + FontSize() + 2.0f), true);
-        draw->AddText(ImGui::GetFont(), FontSize(), position, Col(valueColor ? valueColor : Palette::TextMuted), text);
-        draw->PopClipRect();
-        FinishRow();
-    }
-
-    bool ActionRow(const char* label, const char* help, const ButtonKind kind) {
-        if (!label) return false;
-        ImGui::PushID(label);
-        const ImU32 color = kind == ButtonKind::Danger ? Palette::Danger : (kind == ButtonKind::Primary ? ImGui::ColorConvertFloat4ToU32(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark)) : Palette::Text);
-        const RowText text{label, nullptr, color, OverlayMenuTheme::StrongFont(), help};
-        LayoutRow(text, 0.0f, 0.0f, 0.0f, false, true);
-        const ImGuiID id = ImGui::GetID("##action");
-        bool hovered = false;
-        bool held = false;
-        const bool pressed = RowBehavior(id, &hovered, &held);
-        if (ImGui::IsItemActivated()) UiFeedback::Play(UiFeedback::Sound::Click);
-        RowHighlight(hovered, held);
-        DrawLabelBlock(text, g_row.textPosition, g_row.textWidth);
-        ImGui::RenderNavCursor(ImRect(g_row.origin, ImVec2(g_row.origin.x + g_row.width, g_row.origin.y + g_row.height)), id);
-        SubmitRowInfo();
-        ImGui::PopID();
-        return pressed;
-    }
-
-    void BeginRow(const char* label, const char* help, const float controlWidth, float controlHeight, const ImU32 dot, const char* detail) {
-        if (controlHeight <= 0.0f) controlHeight = ImGui::GetFrameHeight();
-        const float radius = std::round(FontSize() * 0.3f);
-        const ImVec2 control = LayoutRow({label, detail, Palette::Text, nullptr, help}, dot ? radius * 2.0f : 0.0f, controlWidth, controlHeight, false);
-        if (dot) ImGui::GetWindowDrawList()->AddCircleFilled(g_row.leading, radius, Col(dot), 20);
+        SearchRow(text, control, ImVec2(controlWidth, controlHeight));
+        DrawLabelBlock(text, textPosition, textWidth);
         ImGui::SetCursorScreenPos(control);
     }
 
@@ -3100,7 +2335,7 @@ namespace UiWidgets {
         NextGroup();
         ImGui::PushID(title);
         g_sectionTitle = title;
-        if (title && *title) GroupTitle(title, 0.0f, info);
+        if (title && *title) GroupTitle(title, info);
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
     }
 
@@ -3221,9 +2456,7 @@ namespace UiWidgets {
         const ImVec2 cap(origin.x, origin.y + std::floor((height - capHeight) * 0.5f));
         SearchRow(text, cap, ImVec2(capWidth, capHeight));
         ImGui::SetCursorScreenPos(cap);
-        g_hotkeyAction = label;
-        const bool changed = HotkeyButton("##key", value, capWidth, kind);
-        g_hotkeyAction = nullptr;
+        const bool changed = HotkeyButton(label, value, capWidth, kind);
         // Level with the letters on the key, whose face ends above its edge.
         const float faceHeight = capHeight - kKeycapDepth;
         const float labelTop = labelHeight > capHeight ? origin.y : cap.y + std::floor((faceHeight - labelHeight) * 0.5f);

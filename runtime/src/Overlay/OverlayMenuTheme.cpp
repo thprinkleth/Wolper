@@ -22,12 +22,9 @@ namespace OverlayMenuTheme {
     } // namespace Palette
 
     namespace {
-        constexpr int kMaxRevealDepth = 8;
         // Dark text for light accents; close to the sidebar so it reads as
         // part of the same family.
         constexpr ImU32 kDarkOnAccent = IM_COL32(18, 18, 20, 255);
-
-        int g_revealDepth = 0;
 
         float Linearize(const int channel) {
             const float value = static_cast<float>(channel) / 255.0f;
@@ -258,29 +255,5 @@ namespace OverlayMenuTheme {
             spring.y = 0.0f;
         }
         return spring.x;
-    }
-
-    bool BeginReveal(const char* strId, const bool open) {
-        if (g_revealDepth >= kMaxRevealDepth) return false;
-
-        ImGui::PushID(strId);
-        // Tracked while closed too, so reopening starts the fade from zero.
-        const float fade = SmoothAnimation(ImGui::GetID("##reveal"), open ? 1.0f : 0.0f, 14.0f);
-        if (!open) {
-            ImGui::PopID();
-            return false;
-        }
-
-        ++g_revealDepth;
-        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * fade);
-        ImGui::Indent(Metrics::RevealIndent);
-        return true;
-    }
-
-    void EndReveal() {
-        --g_revealDepth;
-        ImGui::Unindent(Metrics::RevealIndent);
-        ImGui::PopStyleVar();
-        ImGui::PopID();
     }
 } // namespace OverlayMenuTheme

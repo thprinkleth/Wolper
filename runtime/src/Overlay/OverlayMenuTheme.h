@@ -59,7 +59,6 @@ namespace OverlayMenuTheme {
         inline constexpr float WindowRounding = 12.0f;
         inline constexpr float CardRounding = 10.0f;
         inline constexpr float ControlRounding = 7.0f;
-        inline constexpr float CardPadding = 16.0f;
         // Dependent options sit this far in from the option they depend on.
         inline constexpr float RevealIndent = 22.0f;
         // Height the dock takes at the bottom of the window, with its margin.
@@ -123,9 +122,4 @@ namespace OverlayMenuTheme {
     // Press feedback: a critically damped squash while held that settles
     // back to 1 without ringing.
     float InteractionScale(ImGuiID id, bool active);
-    // Dependent options shown while `open` is set, indented under the option
-    // they depend on. The group appears at full height and only fades in, so
-    // nothing below it slides.
-    bool BeginReveal(const char* strId, bool open);
-    void EndReveal();
 } // namespace OverlayMenuTheme

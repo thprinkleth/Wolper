@@ -369,6 +369,9 @@ namespace {
         BeginSectionFrame();
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha * ease);
         RenderSection(section);
+        // Lit rows reach into the margin, which must not let the page scroll sideways.
+        ImGuiWindow* page = ImGui::GetCurrentWindow();
+        page->DC.CursorMaxPos.x = (std::min)(page->DC.CursorMaxPos.x, page->WorkRect.Max.x);
         ImGui::Dummy(ImVec2(0.0f, Metrics::PageBottomSpacing));
         ImGui::PopStyleVar();
 
