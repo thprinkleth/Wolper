@@ -561,6 +561,7 @@ void RenderMainUI() {
     ImGui::GetIO().MouseDrawCursor = menuNeedsCursor;
 
     ProductExtension::RenderOverlays(menuOpen ? g_activeMenuSection : -1);
+    if (ProductExtension::ConsumeMenuReopening()) overlayState.menuOpen.store(true, std::memory_order_release);
     if (FirstLoadNotice::Pending()) FirstLoadNotice::Render(menuOpen);
 
     if (overlayState.menuOpen.load(std::memory_order_acquire) || g_menuPresence > 0.0f) {

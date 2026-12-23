@@ -223,7 +223,8 @@ namespace UiWidgets {
     // names after them line up.
     bool RingKey(const char* strId, const char* label, int& value, const char* help = nullptr, HotkeyKind kind = HotkeyKind::Feature);
     // Something to read among rings, not to set: a muted name and its value,
-    // in one column with those of the facts around it.
+    // in one column with those of the facts around it as long as the name is
+    // no longer than about 16 letters.
     void RingFact(const char* label, const char* value, const char* help = nullptr, ImU32 valueColor = 0);
     // How far in the rings that depend on the one above them stand.
     float RingIndent();

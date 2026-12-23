@@ -127,6 +127,9 @@ namespace ProductExtension {
     // Cross-module process-local state for products replacing the live world view.
     void SetWorldViewReplaced(std::uint32_t productFlag, bool replaced);
     bool IsWorldViewReplaced();
+    // For a module that closed the menu to use the whole screen: opens it again where it was, from its renderOverlay.
+    void ReopenMenu();
+    bool ConsumeMenuReopening();
 
     void OnRenderFrame(const ProductPresentFrame& frame);
     void OnPresent(const ProductPresentFrame& frame);

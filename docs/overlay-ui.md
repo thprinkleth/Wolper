@@ -61,6 +61,9 @@ controls.
   picked, and one Done. Only what the player had before stays a choice next to
   the presets, so nothing they set up is lost; it saves that the sheet was
   answered and never opens again.
+- Setting a panel up on the player's whole screen closes the menu meanwhile.
+  The panel shows real numbers there, a bar beside it has Cancel and Done, and
+  both go back to the page it was started from (`ProductExtension::ReopenMenu`).
 - A page with keys or mouse actions of its own shows each where it acts, not
   in a tooltip: a keycap at the end of the action's row, and the mouse's
   buttons under the surface they work on, lit while held. The page takes its
