@@ -49,14 +49,16 @@ namespace MapPictures {
 
     inline constexpr int Count = static_cast<int>(std::size(Sources));
 
-    // The entry for a level's name as a saved match keeps it ("sg_jaguarfalls_rework_p"), or -1 for a map the game
-    // shows no picture of.
+    // The entry for a level's name as a saved match keeps it ("sg_jaguarfalls_rework_p") or as players read it ("Jaguar
+    // Falls"), or -1 for a map the game shows no picture of.
     inline int Find(const std::string_view level) {
-        std::string lowered(level);
-        for (char& letter : lowered)
-            letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+        std::string letters;
+        for (const char letter : level) {
+            const auto code = static_cast<unsigned char>(letter);
+            if (std::isalnum(code) || letter == '_') letters += static_cast<char>(std::tolower(code));
+        }
         for (int index = 0; index < Count; ++index)
-            if (lowered.find(Sources[static_cast<std::size_t>(index)].level) != std::string::npos) return index;
+            if (letters.find(Sources[static_cast<std::size_t>(index)].level) != std::string::npos) return index;
         return -1;
     }
 } // namespace MapPictures

@@ -90,6 +90,11 @@ controls.
 - Free-form content inside a list (a picker, a preview, a set of tiles) goes
   in `BeginBlock` / `EndBlock`. Content that is not a list goes in a card
   (`BeginCard`) under a `SectionHeader`.
+- A wide view of figures can stand on the page without cards: its parts in
+  columns, each under a small muted title, with the room between them doing
+  the separating. `PageRoom` says how tall it can be and a `Region` lays a
+  part out in its column. Settings on such a view keep their list and their
+  usual rows.
 - Dependent options sit indented under the option they depend on, inside the
   same list: `BeginReveal` when they only exist while it is on, or an indent
   of `Metrics::RevealIndent` (with `BeginDisabled` when they should stay
@@ -136,7 +141,8 @@ controls.
   coloured borders, gradients, glows, or halos.
 - Things that differ in kind and not in state, such as the parts of a total,
   take their colours from `Palette::Hue`, flat and the same for the same kind
-  everywhere.
+  everywhere. Where one of a few such kinds is picked from a list, each row
+  can start with a bar of its colour, faint on the ones not picked.
 - What a total is made of is a ring (`DrawRingShares`), clockwise from the top
   in the order of its legend, which stands beside it, or under it where there
   is no room. Pointing at a part (`RingShareAt`) or its legend row lights it

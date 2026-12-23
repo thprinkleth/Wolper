@@ -1563,6 +1563,29 @@ namespace UiWidgets {
         ImGui::PopID();
     }
 
+    float PageRoom() {
+        const ImGuiStyle& style = ImGui::GetStyle();
+        return (std::max)(0.0f, std::floor(ImGui::GetWindowHeight() - style.WindowPadding.y - Metrics::PageBottomSpacing - style.ItemSpacing.y - ImGui::GetCursorPosY()));
+    }
+
+    Region::Region(const ImVec2 position, const float width) : m_window(ImGui::GetCurrentWindow()), m_position(position), m_indent(m_window->DC.Indent.x), m_contentRight(m_window->ContentRegionRect.Max.x), m_workRight(m_window->WorkRect.Max.x) {
+        m_window->DC.Indent.x = position.x - m_window->Pos.x - m_window->DC.ColumnsOffset.x;
+        m_window->ContentRegionRect.Max.x = position.x + width;
+        m_window->WorkRect.Max.x = position.x + width;
+        ImGui::SetCursorScreenPos(position);
+    }
+
+    Region::~Region() {
+        m_window->DC.Indent.x = m_indent;
+        m_window->ContentRegionRect.Max.x = m_contentRight;
+        m_window->WorkRect.Max.x = m_workRight;
+        ImGui::SetCursorScreenPos(m_position);
+    }
+
+    float Region::Bottom() const {
+        return ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y;
+    }
+
     void DrawShadow(ImDrawList* draw, const ImVec2& minimum, const ImVec2& maximum, const float rounding, const float strength) {
         // Stacked translucent shapes, each a little larger and lower, add up
         // to a shadow that is darkest near the edge and falls toward the

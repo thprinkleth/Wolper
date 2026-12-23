@@ -4,6 +4,8 @@
 
 #include "ext/imgui/imgui.h"
 
+struct ImGuiWindow;
+
 // Every menu page is built from these pieces; docs/overlay-ui.md describes
 // how they fit together. A page is a PageHeader followed by sections: rounded
 // lists of rows, each row a label, an optional "?" that explains it, and one
@@ -110,6 +112,29 @@ namespace UiWidgets {
     bool BeginColumns(const char* id, int count, float minimumColumnWidth);
     void NextColumn();
     void EndColumns();
+
+    // How tall content that starts at the cursor can be for the page to end
+    // above the dock without scrolling.
+    float PageRoom();
+    // Lays out what is drawn while it exists in `width` from `position` on,
+    // as if the page were that narrow, and leaves the cursor at `position`.
+    class Region {
+    public:
+        Region(ImVec2 position, float width);
+        ~Region();
+        Region(const Region&) = delete;
+        Region& operator=(const Region&) = delete;
+
+        // Where what is drawn so far ends on screen.
+        float Bottom() const;
+
+    private:
+        ImGuiWindow* m_window;
+        ImVec2 m_position;
+        float m_indent;
+        float m_contentRight;
+        float m_workRight;
+    };
 
     // One material for every panel floating over the game: the window surface
     // at `opacity` with a hairline edge. Push before the panel's Begin and pop
