@@ -4370,9 +4370,10 @@ impl Server {
     // ----- particles -----------------------------------------------------------
 
     /// Raw-distribution properties of a class default object chain, as
-    /// JSON property views (child class wins): what a module's missing
-    /// members and properties default to, since cooked objects only store
-    /// what differs from their class defaults.
+    /// JSON property views (child class wins, member by member, as a class
+    /// default stores only what differs from its parent's): what a module's
+    /// missing members and properties default to, since cooked objects only
+    /// store what differs from their class defaults.
     fn cdo_distributions(db: &ClassDb, class: Option<tempest_unrealscript::context::ObjRef>) -> Vec<J> {
         let mut out: Vec<J> = Vec::new();
         let mut cur = class;
@@ -4388,11 +4389,11 @@ impl Server {
                             if !is_dist || p.array_index != 0 {
                                 continue;
                             }
-                            let name = lp.pkg.fname_to_string(p.name).to_ascii_lowercase();
-                            if out.iter().any(|j| j["name"].as_str().map(|n| n.to_ascii_lowercase()) == Some(name.clone())) {
-                                continue;
+                            let inherited = json::property(&lp.pkg, p);
+                            match out.iter_mut().find(|j| Self::same_name(j, &inherited)) {
+                                Some(own) => Self::complete_struct(own, &inherited),
+                                None => out.push(inherited),
                             }
-                            out.push(json::property(&lp.pkg, p));
                         }
                     }
                 }
@@ -4402,26 +4403,31 @@ impl Server {
         out
     }
 
+    fn same_name(a: &J, b: &J) -> bool {
+        matches!((a["name"].as_str(), b["name"].as_str()), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b))
+    }
+
+    /// Give a struct property the members only its default stores.
+    fn complete_struct(property: &mut J, default: &J) {
+        if property["value"]["t"] != "struct" {
+            return;
+        }
+        let (Some(members), Some(defaults)) = (property["value"]["v"].as_array_mut(), default["value"]["v"].as_array()) else { return };
+        for d in defaults {
+            if !members.iter().any(|m| Self::same_name(m, d)) {
+                members.push(d.clone());
+            }
+        }
+    }
+
     /// Complete a parsed module with its class defaults: distribution
     /// members the instance does not store, and distribution properties it
     /// lacks altogether.
     fn with_defaults(mut parsed: J, defaults: &[J]) -> J {
         let Some(props) = parsed.get_mut("properties").and_then(|p| p.as_array_mut()) else { return parsed };
         for d in defaults {
-            let dname = d["name"].as_str().unwrap_or("").to_ascii_lowercase();
-            match props.iter_mut().find(|p| p["name"].as_str().map(|n| n.eq_ignore_ascii_case(&dname)).unwrap_or(false) && p["index"].as_i64() == Some(0)) {
-                Some(p) => {
-                    if p["value"]["t"] != "struct" {
-                        continue;
-                    }
-                    let (Some(members), Some(dm)) = (p["value"]["v"].as_array_mut(), d["value"]["v"].as_array()) else { continue };
-                    for m in dm {
-                        let mname = m["name"].as_str().unwrap_or("");
-                        if !members.iter().any(|x| x["name"].as_str().map(|n| n.eq_ignore_ascii_case(mname)).unwrap_or(false)) {
-                            members.push(m.clone());
-                        }
-                    }
-                }
+            match props.iter_mut().find(|p| Self::same_name(p, d) && p["index"].as_i64() == Some(0)) {
+                Some(p) => Self::complete_struct(p, d),
                 None => props.push(d.clone()),
             }
         }

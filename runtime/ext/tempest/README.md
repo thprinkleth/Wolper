@@ -20,6 +20,9 @@ The rest are in `crates/tempest-assets/src/serve.rs`:
 - `particle.system` takes `lods`, how many of each emitter's levels of detail to read. Wolper draws only one,
   and the others made its answers 3.6 times as large. It also takes `lod`, the first level to read, held to each
   emitter's last: Wolper reads the level the player's particle detail (`ParticleLODBias`) gives.
+- The class defaults `particle.system` completes a module with are merged member by member up the class chain. A class
+  that stores only part of a distribution, as spheres and cylinders do of their `StartLocation` and every `_Seeded`
+  module does, lost its parent's `Op` and `LookupTableChunkSize`: such a table read as one number for all three axes.
 - An `exact` `workspace.search` whose path names an object of another class answers nothing instead of scanning
   every package. Callers trying one material class after another spent seconds on those scans in a replay load.
 
