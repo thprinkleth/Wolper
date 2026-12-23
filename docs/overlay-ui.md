@@ -91,10 +91,12 @@ controls.
   in `BeginBlock` / `EndBlock`. Content that is not a list goes in a card
   (`BeginCard`) under a `SectionHeader`.
 - A wide view of figures can stand on the page without cards: its parts in
-  columns, each under a small muted title, with the room between them doing
-  the separating. `PageRoom` says how tall it can be and a `Region` lays a
-  part out in its column. Settings on such a view keep their list and their
-  usual rows.
+  columns, each under its name, with the room between them doing the
+  separating, not lines. `PageRoom` says how tall it can be and a `Region`
+  lays a part out in its column. Settings on such a view keep their list and
+  their usual rows. Tables with many columns do not share a row to fit the
+  window: the page scrolls as a whole, and a long table starts with its first
+  rows and a "Show all" button instead of scrolling in itself.
 - Dependent options sit indented under the option they depend on, inside the
   same list: `BeginReveal` when they only exist while it is on, or an indent
   of `Metrics::RevealIndent` (with `BeginDisabled` when they should stay
