@@ -13,3 +13,6 @@
 [submodule "runtime/products/scoreboard"]
 	path = runtime/products/scoreboard
 	url = ../Wolper-Scoreboard
+[submodule "runtime/products/loadouts"]
+	path = runtime/products/loadouts
+	url = ../Wolper-Loadouts

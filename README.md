@@ -15,13 +15,14 @@ Each product is its own repository, at `runtime/products/<product>`. Clone with
 | Product | Repository | Output | Contents |
 | --- | --- | --- | --- |
 | Crosshair | [Wolper-Crosshair](https://github.com/thprinkleth/Wolper-Crosshair) | `WolperCrosshair.dll` | Crosshair and its designer |
+| Loadouts | [Wolper-Loadouts](https://github.com/thprinkleth/Wolper-Loadouts) | `WolperLoadouts.dll` | Card loadouts stored in Wolper, copied to and from your account |
 | Match Ledger | [Wolper-MatchLedger](https://github.com/thprinkleth/Wolper-MatchLedger) | `WolperMatchLedger.dll` | Match statistics, saved history, replay and play of the game |
 | Performance | [Wolper-Performance](https://github.com/thprinkleth/Wolper-Performance) | `WolperPerformance.dll` | FPS and frametime panel, Boost settings for higher FPS, and match records |
 | Replay | [Wolper-Replay](https://github.com/thprinkleth/Wolper-Replay) | `WolperReplay.dll` | Client-side demo recording, playback and live sharing; no longer maintained or released |
 | Scoreboard | [Wolper-Scoreboard](https://github.com/thprinkleth/Wolper-Scoreboard) | `WolperScoreboard.dll` | Scoreboard and its configuration |
 
-Match Ledger's cheat check is private and not part of these repositories; the
-product runs without it.
+Match Ledger's cheat check and Loadouts' player lookup are private and not part
+of these repositories; both products run without them.
 
 ## Source layout
 
