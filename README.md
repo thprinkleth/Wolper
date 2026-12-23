@@ -17,7 +17,7 @@ Each product is its own repository, at `runtime/products/<product>`. Clone with
 | Crosshair | [Wolper-Crosshair](https://github.com/thprinkleth/Wolper-Crosshair) | `WolperCrosshair.dll` | Crosshair and its designer |
 | Match Ledger | [Wolper-MatchLedger](https://github.com/thprinkleth/Wolper-MatchLedger) | `WolperMatchLedger.dll` | Match statistics, saved history, replay and play of the game |
 | Performance | [Wolper-Performance](https://github.com/thprinkleth/Wolper-Performance) | `WolperPerformance.dll` | FPS and frametime panel, Boost settings for higher FPS, and match records |
-| Replay | [Wolper-Replay](https://github.com/thprinkleth/Wolper-Replay) | `WolperReplay.dll` | Client-side demo recording, playback and live sharing |
+| Replay | [Wolper-Replay](https://github.com/thprinkleth/Wolper-Replay) | `WolperReplay.dll` | Client-side demo recording, playback and live sharing; no longer maintained or released |
 | Scoreboard | [Wolper-Scoreboard](https://github.com/thprinkleth/Wolper-Scoreboard) | `WolperScoreboard.dll` | Scoreboard and its configuration |
 
 Match Ledger's cheat check is private and not part of these repositories; the

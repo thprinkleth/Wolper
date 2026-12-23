@@ -46,7 +46,9 @@ Every new feature runs inside the game's frame, so:
 - `runtime/products/<product>/src` owns one product implementation.
 - `runtime/products/<product>/CMakeLists.txt` is that product's source manifest.
   Its `wolper_add_product()` call declares the product's version, bit, menu tab, package
-  archive, all-in-one membership, and public-release membership (`PUBLIC`).
+  archive, all-in-one membership, and public-release membership (`PUBLIC`). The
+  manifest of a retired product returns first unless the product is selected by
+  name, which keeps it out of every release.
 - `runtime/products/<product>/package` contains that product's package metadata.
 - Product-only assets and generator scripts stay in the product repository
   (`assets`, `tools`). Shared SDK and third-party content lives under
