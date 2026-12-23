@@ -147,7 +147,8 @@ controls.
 - Dependent settings stand under the one they depend on, in by `RingIndent`,
   greyed out while it is off.
 - `RingWords` is a choice of one from a few words in a row, such as what a
-  chart shows. Search finds rings, dials, and views by themselves.
+  chart shows, and `WordSwitch` a word that is on or off by itself among the
+  tools over a table. Search finds rings, dials, and views by themselves.
 - A split ring (`DrawRingShares`) has its total in the middle and its parts
   named beside or under it with their shares. Hovering a part or its name
   lights both and puts that part's numbers in the middle. The largest part

@@ -3500,6 +3500,19 @@ namespace UiWidgets {
         float RingWordWidth(const char* label) {
             return RingIndent() + std::ceil(TextWidth(ImGui::GetFont(), FontSize(), label));
         }
+
+        bool RingWord(const char* label, const bool on, const float height) {
+            const ImVec2 origin = Floor(ImGui::GetCursorScreenPos());
+            const ImGuiID id = ImGui::GetID("##word");
+            const bool pressed = ImGui::InvisibleButton("##word", ImVec2(RingWordWidth(label), height));
+            const bool hovered = ImGui::IsItemHovered();
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            const float textTop = origin.y + std::floor((height - FontSize()) * 0.5f);
+            DrawSmallSwitch(draw, ImVec2(origin.x + RingDiameter() * 0.5f, textTop + std::round(FontSize() * 0.55f)), OverlayMenuTheme::SmoothAnimation(id, on ? 1.0f : 0.0f, 22.0f), hovered);
+            draw->AddText(ImGui::GetFont(), FontSize(), ImVec2(origin.x + RingIndent(), textTop), Col(on || hovered ? Palette::Text : Palette::TextMuted), label);
+            ImGui::RenderNavCursor(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()), id);
+            return pressed;
+        }
     } // namespace
 
     float RingWordsWidth(const char* const* labels, const int count) {
@@ -3509,35 +3522,42 @@ namespace UiWidgets {
         return width;
     }
 
-    bool RingWords(const char* strId, const char* const* labels, const int count, int* selected) {
+    bool RingWords(const char* strId, const char* const* labels, const int count, int* selected, const float height) {
         if (!strId || !labels || !selected) return false;
         ImGui::PushID(strId);
-        const float height = RingRowHeight();
-        const float between = RingWordGap();
-        ImDrawList* draw = ImGui::GetWindowDrawList();
         bool changed = false;
         for (int index = 0; index < count; ++index) {
-            if (index > 0) ImGui::SameLine(0.0f, between);
+            if (index > 0) ImGui::SameLine(0.0f, RingWordGap());
             ImGui::PushID(index);
-            const ImVec2 origin = Floor(ImGui::GetCursorScreenPos());
-            const ImGuiID id = ImGui::GetID("##word");
-            const bool pressed = ImGui::InvisibleButton("##word", ImVec2(RingWordWidth(labels[index]), height));
-            const bool hovered = ImGui::IsItemHovered();
+            const bool pressed = RingWord(labels[index], index == *selected, height > 0.0f ? height : RingRowHeight());
+            if (ImGui::IsItemHovered() && index != *selected) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             if (pressed && index != *selected) {
                 *selected = index;
                 changed = true;
                 UiFeedback::Play(UiFeedback::Sound::Click);
             }
-            const bool chosen = index == *selected;
-            if (hovered && !chosen) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            const float textTop = origin.y + std::floor((height - FontSize()) * 0.5f);
-            DrawSmallSwitch(draw, ImVec2(origin.x + RingDiameter() * 0.5f, textTop + std::round(FontSize() * 0.55f)), OverlayMenuTheme::SmoothAnimation(id, chosen ? 1.0f : 0.0f, 22.0f), hovered);
-            draw->AddText(ImGui::GetFont(), FontSize(), ImVec2(origin.x + RingIndent(), textTop), Col(chosen || hovered ? Palette::Text : Palette::TextMuted), labels[index]);
-            ImGui::RenderNavCursor(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()), id);
             ImGui::PopID();
         }
         ImGui::PopID();
         return changed;
+    }
+
+    float WordSwitchWidth(const char* label) {
+        return label ? RingWordWidth(label) : 0.0f;
+    }
+
+    bool WordSwitch(const char* label, bool* value, const char* help) {
+        if (!label || !value) return false;
+        ImGui::PushID(label);
+        const bool pressed = RingWord(label, *value, ImGui::GetFrameHeight());
+        const bool hovered = ImGui::IsItemHovered();
+        ImGui::PopID();
+        if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (hovered && help) Tooltip(help);
+        if (!pressed) return false;
+        *value = !*value;
+        UiFeedback::Play(UiFeedback::Sound::Click);
+        return true;
     }
 
     // ---- Shares ----

@@ -322,8 +322,13 @@ namespace UiWidgets {
     bool DialOption(const char* strId, const char* title, const DialContent& content, const char* description, bool selected);
 
     // A choice of one from a few words side by side, each with a small ring.
-    bool RingWords(const char* strId, const char* const* labels, int count, int* selected);
+    // They are as tall as a ring's row unless `height` says otherwise.
+    bool RingWords(const char* strId, const char* const* labels, int count, int* selected, float height = 0.0f);
     float RingWordsWidth(const char* const* labels, int count);
+    // One such word that is on or off by itself, as tall as a button, for a
+    // line of tools over a table. Settings on a page are RingSwitch.
+    bool WordSwitch(const char* label, bool* value, const char* help = nullptr);
+    float WordSwitchWidth(const char* label);
 
     // A whole as a ring split into parts, clockwise from the top. `lit` is
     // the part that stands out, or -1 for none.
