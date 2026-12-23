@@ -412,11 +412,13 @@ namespace {
         return key == MenuSearch::KeyToggle || (key == MenuSearch::KeyBack && on) || (key == MenuSearch::KeyForward && !on);
     }
 
+    // How long the page goes to a chosen result.
+    constexpr double kSearchScrollSeconds = 0.4;
+
     // Reports the row while its page is read, or where its control is while
     // a result shows it. Brings the row into view and lights it for a moment
     // while it is the result that was chosen.
     void SearchRow(const RowText& text, const ImVec2 control, const ImVec2 controlSize) {
-        constexpr double ScrollSeconds = 0.4;
         constexpr double LitSeconds = 1.8;
         g_rowInResult = false;
         MenuSearch::Link* link = SearchLink();
@@ -443,7 +445,7 @@ namespace {
         const ImRect bounds(g_row.origin, ImVec2(g_row.origin.x + g_row.width, g_row.origin.y + g_row.height));
         // A page that just opened takes a few frames to reach its height, so
         // the row is asked for until it has.
-        if (since < ScrollSeconds) {
+        if (since < kSearchScrollSeconds) {
             ImGuiWindow* scrolling = window;
             while ((scrolling->Flags & ImGuiWindowFlags_ChildWindow) && scrolling->ParentWindow && ((scrolling->Flags & ImGuiWindowFlags_NoScrollWithMouse) || scrolling->ScrollMax.y <= 0.0f))
                 scrolling = scrolling->ParentWindow;
@@ -1265,6 +1267,11 @@ namespace UiWidgets {
         return link && link->reading;
     }
 
+    bool SearchWants(const char* section) {
+        const MenuSearch::Link* link = SearchLink();
+        return link && !link->reading && link->wantedRow && link->wantedPage == link->page && link->wantedSection == MenuSearch::SectionKey(section) && ImGui::GetTime() - link->wantedAt < kSearchScrollSeconds;
+    }
+
     void EndSearchRead() {
         if (!g_readView.view) return;
         *g_readView.view = g_readView.shown;
@@ -1882,6 +1889,24 @@ namespace UiWidgets {
     float ButtonWidth(const char* label, const ButtonKind kind) {
         if (!label) return 0.0f;
         return TextWidth(ButtonFont(kind), FontSize(), label, ImGui::FindRenderedTextEnd(label)) + ButtonPadding(FontSize(), false) * 2.0f;
+    }
+
+    bool CopyButton(const char* label) {
+        constexpr double kCopiedSeconds = 1.5;
+        static ImGuiID copied = 0;
+        static double copiedAt = 0.0;
+        const ImGuiID id = ImGui::GetID(label);
+        const bool said = copied == id && ImGui::GetTime() < copiedAt + kCopiedSeconds;
+        char text[64];
+        std::snprintf(text, sizeof(text), "%s###%08X", said ? "Copied" : label, id);
+        if (!DrawButton(text, ImVec2(CopyButtonWidth(label), 0.0f), true, ButtonKind::Secondary)) return false;
+        copied = id;
+        copiedAt = ImGui::GetTime();
+        return true;
+    }
+
+    float CopyButtonWidth(const char* label) {
+        return (std::max)(SmallButtonWidth(label), SmallButtonWidth("Copied"));
     }
 
     namespace {
@@ -2720,6 +2745,35 @@ namespace UiWidgets {
             float appear = 0.0f;
         };
 
+        // What the page keeps lit this frame.
+        struct {
+            ImRect area;
+            int frame = -1;
+        } g_lit;
+
+        // Dims everything but the lit area, and of that what the sheet itself
+        // stands on.
+        void DimBehind(const RingSheet& sheet, const ImRect& menu, const float reach) {
+            const ImU32 color = ImGui::GetColorU32(Palette::WindowBg, 0.94f);
+            ImRect lit = g_lit.area;
+            lit.ClipWithFull(menu);
+            if (g_lit.frame != ImGui::GetFrameCount() || lit.GetWidth() <= 0.0f || lit.GetHeight() <= 0.0f) {
+                sheet.draw->AddRectFilled(menu.Min, menu.Max, color, Metrics::WindowRounding);
+                return;
+            }
+            const auto clipped = [&](const ImVec2& minimum, const ImVec2& maximum, const auto& dim) {
+                sheet.draw->PushClipRect(minimum, maximum);
+                dim();
+                sheet.draw->PopClipRect();
+            };
+            const auto whole = [&] { sheet.draw->AddRectFilled(menu.Min, menu.Max, color, Metrics::WindowRounding); };
+            clipped(menu.Min, ImVec2(menu.Max.x, lit.Min.y), whole);
+            clipped(ImVec2(menu.Min.x, lit.Max.y), menu.Max, whole);
+            clipped(ImVec2(menu.Min.x, lit.Min.y), ImVec2(lit.Min.x, lit.Max.y), whole);
+            clipped(ImVec2(lit.Max.x, lit.Min.y), ImVec2(menu.Max.x, lit.Max.y), whole);
+            clipped(lit.Min, lit.Max, [&] { sheet.draw->AddCircleFilled(sheet.center, reach, color, 96); });
+        }
+
         // `reach` is how far the sheet extends from its middle, which moves
         // in from the menu's edges to fit it.
         bool BeginRingSheet(const ImGuiID id, const ImVec2& ring, const float reach, RingSheet& sheet) {
@@ -2749,7 +2803,7 @@ namespace UiWidgets {
             sheet.center = Floor(ImVec2(fit(ring.x, minimum.x, maximum.x), fit(ring.y, minimum.y, maximum.y)));
             sheet.appear = appear;
             ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * appear);
-            sheet.draw->AddRectFilled(minimum, maximum, ImGui::GetColorU32(Palette::WindowBg, 0.94f), Metrics::WindowRounding);
+            DimBehind(sheet, ImRect(minimum, maximum), reach);
             return true;
         }
 
@@ -3060,6 +3114,11 @@ namespace UiWidgets {
 
     float RingIndent() {
         return RingDiameter() + RingGap();
+    }
+
+    void KeepLit(const ImVec2& minimum, const ImVec2& maximum) {
+        g_lit = {ImRect(minimum, maximum), ImGui::GetFrameCount()};
+        g_lit.area.ClipWithFull(ImGui::GetCurrentWindow()->ClipRect);
     }
 
     bool RingSwitch(const char* label, bool* value, const char* help, const RingStatus* status) {

@@ -99,6 +99,10 @@ namespace UiWidgets {
     // True while a page is drawn out of sight only for the search to read
     // its rows, when a page can leave out everything but its settings.
     bool ReadingForSearch();
+    // True while a chosen result is in the group with this title, for a page
+    // that shows one group of several at a time to open that one. Such a page
+    // draws all of them while it is read.
+    bool SearchWants(const char* section);
     // Puts back a view that was shown only to be read. ProductUiSupport calls
     // it as a page ends.
     void EndSearchRead();
@@ -173,6 +177,9 @@ namespace UiWidgets {
     // buttons up against the right edge.
     float SmallButtonWidth(const char* label);
     float ButtonWidth(const char* label, ButtonKind kind = ButtonKind::Secondary);
+    // A small button that says "Copied" for a moment once it was pressed.
+    bool CopyButton(const char* label);
+    float CopyButtonWidth(const char* label);
     bool IconButton(const char* strId, Icon icon, const char* tooltip = nullptr, ButtonKind kind = ButtonKind::Secondary);
     // An icon button's glyph alone, as large as in a button `size` wide.
     void DrawIcon(ImDrawList* draw, Icon icon, const ImVec2& center, float size, ImU32 color);
@@ -280,6 +287,10 @@ namespace UiWidgets {
     void RingFact(const char* label, const char* value, const char* help = nullptr, ImU32 valueColor = 0);
     // How far in the rings that depend on the one above them stand.
     float RingIndent();
+    // What a ring opens dims the page behind it. A picture of what the rings
+    // change stays lit up to where that stands: name its place each frame
+    // before drawing them.
+    void KeepLit(const ImVec2& minimum, const ImVec2& maximum);
 
     // The dials between them stand side by side, spread over the width that
     // is left as far as they reach well, and in more rows where `count` of

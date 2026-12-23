@@ -32,6 +32,7 @@ namespace {
         int view = -1;
         // 0 for a page or a view itself.
         ImGuiID row = 0;
+        ImGuiID section = 0;
         std::string label;
         // Where it is, as the steps shown under it: page, view, section.
         std::vector<std::string> path;
@@ -120,6 +121,7 @@ namespace {
         entry.page = page.id;
         entry.view = view;
         entry.row = row;
+        entry.section = MenuSearch::SectionKey(section);
         entry.label = label;
         // A page is found by its own name, so under it stands what it is.
         entry.path.emplace_back(!row && view < 0 ? "Page" : page.name ? page.name : "");
@@ -341,7 +343,10 @@ namespace {
         ImGui::SetNextWindowScroll(hosted.scroll);
         ImGui::PushID(static_cast<int>(hosted.key));
         constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings;
-        ImGui::BeginChild("##control", size, ImGuiChildFlags_None, flags | (visible ? 0 : ImGuiWindowFlags_NoInputs));
+        // Room before the page's corner, where scrolling could not bring a control in from the edge.
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kHostedMargin, kHostedMargin));
+        ImGui::BeginChild("##control", size, ImGuiChildFlags_AlwaysUseWindowPadding, flags | (visible ? 0 : ImGuiWindowFlags_NoInputs));
+        ImGui::PopStyleVar();
         g_waitingForKey = OverlayMenuSections::RenderSectionForResult(entry.page) || g_waitingForKey;
         if (!visible) HideDrawing(ImGui::GetCurrentWindow());
         ImGui::EndChild();
@@ -556,6 +561,7 @@ namespace MenuSearch {
                 g_link.wantedPage = picked->page;
                 g_link.wantedView = picked->view;
                 g_link.wantedRow = picked->row ? picked->row : RowKey(nullptr, nullptr);
+                g_link.wantedSection = picked->section;
                 g_link.wantedAt = ImGui::GetTime();
                 page = picked->page;
                 ImGui::CloseCurrentPopup();

@@ -60,6 +60,8 @@ namespace MenuSearch {
         // ResultControl it has.
         int shownKey;
         int shownControl;
+        // The key of the wanted row's section.
+        ImGuiID wantedSection;
     };
 
     // Where the link is kept in the menu window's storage.
@@ -67,8 +69,12 @@ namespace MenuSearch {
         return ImHashStr("##WolperMenuSearch");
     }
 
+    inline ImGuiID SectionKey(const char* section) {
+        return ImHashStr(section ? section : "");
+    }
+
     inline ImGuiID RowKey(const char* section, const char* label) {
-        return ImHashStr(label ? label : "", 0, ImHashStr(section ? section : ""));
+        return ImHashStr(label ? label : "", 0, SectionKey(section));
     }
 
     // The rest is the overlay owner's.

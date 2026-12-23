@@ -44,7 +44,9 @@ controls.
   are found by themselves: while the search is open each page is drawn once
   a view out of sight for its rows to be read. A page that switches views
   without `PageHeader` names them with `SearchViews`, and one whose views
-  are not settings can leave them out while `ReadingForSearch` is true.
+  are not settings can leave them out while `ReadingForSearch` is true. A
+  page that shows the settings of one chosen thing at a time draws those of
+  all of them while it is read, and chooses the one `SearchWants` names.
 - A result's control is the page's: the page is drawn inside a window the
   size of the control and scrolled to it, once a frame for each result, so
   what the page does on a change happens. `ReadingForSearch` is true then
@@ -107,7 +109,8 @@ controls.
   second it fills with the danger colour from its foot and acts, and let go
   early it empties again.
 - Actions on a thing stand on its title line at the right (`TitleLine` with
-  `SmallButton`s). A page has at most one primary button.
+  `SmallButton`s). A page has at most one primary button. A button says itself
+  what its press did where nothing else shows it, as `CopyButton` does.
 
 ## Rings
 
@@ -139,7 +142,8 @@ controls.
   work in progress also marks the name, so it is seen without hovering.
 - A click flips a switch. A choice opens its options around the ring, and a
   small amount opens as a large dial, both over the dimmed menu; a dial on the
-  page turns in place. Escape or a click beside it closes them.
+  page turns in place. Escape or a click beside it closes them. A preview of
+  what the rings change stays lit meanwhile (`KeepLit`).
 - Dependent settings stand under the one they depend on, in by `RingIndent`,
   greyed out while it is off.
 - `RingWords` is a choice of one from a few words in a row, such as what a
@@ -218,7 +222,7 @@ controls.
 - Plain statements in sentence case. Name things for what they do ("Record
   matches", "Drag on screen"), keep engine and OS jargon off public pages,
   and avoid marketing verbs, slogan-style contrasts, and em dashes used as
-  sentence glue.
+  sentence glue. The menu spells the British way: colour, centre, grey.
 - Keep explanations to one short sentence, two at most, and only say what
   the label does not: a side effect, a limit, or a warning. Empty states name
   what will show up, not how it works.
