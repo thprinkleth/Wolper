@@ -8,7 +8,7 @@ namespace BuildConfig {
     const wchar_t* const ProductName = L"@ARG_OUTPUT@";
     const char* const ProductVersion = "@ARG_VERSION@";
     const wchar_t* const SettingsFileName = L"@ARG_SETTINGS_FILE@";
-    const char* const MenuWindowId = "###@ARG_MENU_ID@Window";
+    const char* const MenuWindowId = "###@ARG_MENU_ID@";
     const std::uint32_t ProductFlag = @PRODUCT_FLAG@u;
     const int ProductTab = @ARG_TAB@;
 } // namespace BuildConfig

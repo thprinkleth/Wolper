@@ -66,11 +66,6 @@ namespace {
         return flags;
     }
 
-    std::atomic<std::uint32_t>* SharedMenuReopening() {
-        static std::atomic<std::uint32_t>* const reopening = ProcessShared::Get<std::atomic<std::uint32_t>>(L"WolperMenuReopening");
-        return reopening;
-    }
-
     VOID CALLBACK OnDllNotification(ULONG, const void*, void*) {
         // Runs under the loader lock: only record that the module list changed.
         g_modulesChanged.store(true, std::memory_order_release);
@@ -347,15 +342,6 @@ namespace ProductExtension {
         return flags && flags->load(std::memory_order_acquire) != 0;
     }
 
-    void ReopenMenu() {
-        if (std::atomic<std::uint32_t>* const reopening = SharedMenuReopening()) reopening->store(1, std::memory_order_release);
-    }
-
-    bool ConsumeMenuReopening() {
-        std::atomic<std::uint32_t>* const reopening = SharedMenuReopening();
-        return reopening && reopening->load(std::memory_order_relaxed) != 0 && reopening->exchange(0, std::memory_order_acq_rel) != 0;
-    }
-
     void OnRenderFrame(const ProductPresentFrame& frame) {
         ForEachReady([&](const ProductExtensionApi& api) {
             if (api.onRenderFrame) api.onRenderFrame(&frame);
@@ -396,8 +382,9 @@ namespace ProductExtension {
         return tabs;
     }
 
-    bool RenderTab(int tabId, ImGuiContext* context, int accent) {
+    bool RenderTab(int tabId, ImGuiContext* context, int accent, bool* widePage) {
         bool rendered = false;
+        *widePage = false;
         ForEachReady([&](const ProductExtensionApi& api) {
             if (api.tabId != tabId || rendered || !api.renderTab) return;
             ImGuiMemAllocFunc alloc = nullptr;
@@ -406,6 +393,7 @@ namespace ProductExtension {
             ImGui::GetAllocatorFunctions(&alloc, &free, &userData);
             const std::uint32_t result = api.renderTab(context, accent, alloc, free, userData);
             rendered = (result & Rendered) != 0;
+            *widePage = (result & WidePage) != 0;
             if ((result & CloseMenu) != 0) {
                 overlayState.menuOpen.store(false, std::memory_order_release);
             }

@@ -25,8 +25,7 @@ namespace OverlayPlacement {
     };
 
     // One panel being dragged while the menu is closed. A move starts from
-    // the menu and ends with Done or Cancel, which open the menu again, or
-    // with the menu opening by its key.
+    // the menu and ends with Done, Cancel, or the menu opening again.
     class Mover {
     public:
         // The caller closes the menu.

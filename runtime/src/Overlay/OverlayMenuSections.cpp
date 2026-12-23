@@ -2,14 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <numbers>
+#include <set>
 #include <vector>
 
 #include "ext/imgui/imgui.h"
 #include "ext/imgui/imgui_internal.h"
 #include "src/Input/InputBinding.h"
-#include "src/Overlay/KeyMap.h"
 #include "src/Overlay/MenuSection.h"
 #include "src/Overlay/OverlayMenuTheme.h"
 #include "src/Overlay/UiColor.h"
@@ -24,6 +22,8 @@ namespace OverlayMenuSections {
     using UiColor::ScaleAlpha;
 
     namespace {
+        std::set<int> g_widePages;
+
         constexpr int kDockCapacity = 24;
         // Keybinds and Appearance follow the product pages and keep their
         // places; only product pages can be dragged to a new one.
@@ -192,6 +192,15 @@ namespace OverlayMenuSections {
                 break;
             }
         }
+    }
+
+    const char* SectionName(const int section) {
+        if (section == MenuSection::Keybinds) return "Keybinds";
+        if (section == MenuSection::Appearance) return "Appearance";
+        for (const ProductExtension::Tab& tab : ProductExtension::Tabs()) {
+            if (tab.id == section) return tab.label;
+        }
+        return "";
     }
 
     int FirstSection() {
@@ -413,92 +422,87 @@ namespace OverlayMenuSections {
     }
 
     void RenderKeybindsSection() {
-        UiWidgets::PageHeader("Keybinds");
-        KeyMap::Begin();
-        UiWidgets::BeginGroups();
-        UiWidgets::BeginRings("Menu");
-        UiWidgets::RingKey("menuToggle", "Open and close the menu", overlayKeybinds.menuToggle, nullptr, UiWidgets::HotkeyKind::MenuToggle);
-        UiWidgets::EndRings();
+        UiWidgets::PageHeader("Keybinds", "Click a key, then press a new one.");
+        UiWidgets::BeginSection("Menu");
+        UiWidgets::KeybindRow("Open and close the menu", "menuToggle", overlayKeybinds.menuToggle, nullptr, UiWidgets::HotkeyKind::MenuToggle);
+        UiWidgets::EndSection();
 
         bool extensionRebinding = false;
         ProductExtension::RenderKeybinds(ImGui::GetCurrentContext(), overlayState.uiAccent, &extensionRebinding);
         g_productExtensionRebinding = extensionRebinding;
-        UiWidgets::EndGroups();
-        KeyMap::End();
     }
 
-    namespace {
-        void WritePercent(const float percent, char* buffer, const std::size_t size) {
-            std::snprintf(buffer, size, "%.0f%%", percent);
-        }
-
-        void WriteScale(const float scale, char* buffer, const std::size_t size) {
-            WritePercent(scale * 100.0f, buffer, size);
-        }
-
-        void AccentDials() {
-            UiWidgets::BeginRings("Accent colour");
-            UiWidgets::BeginDials(IM_ARRAYSIZE(kAccentPresets));
-            for (int index = 0; index < IM_ARRAYSIZE(kAccentPresets); ++index) {
-                const AccentPreset& preset = kAccentPresets[index];
-                UiWidgets::DialContent content;
-                content.color = IM_COL32(preset.r, preset.g, preset.b, 255);
-                if (!UiWidgets::DialOption(preset.name, preset.name, content, nullptr, overlayState.uiAccent == index)) continue;
+    void AccentSwatches() {
+        constexpr int count = IM_ARRAYSIZE(kAccentPresets);
+        const float swatch = std::round(ImGui::GetFontSize() * 1.45f);
+        const float spacing = std::round(swatch * 0.5f);
+        UiWidgets::BeginRow("Accent colour", nullptr, swatch * count + spacing * (count - 1), swatch + 6.0f);
+        const float alpha = ImGui::GetStyle().Alpha;
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const ImVec2 start = ImGui::GetCursorScreenPos();
+        for (int index = 0; index < count; ++index) {
+            ImGui::PushID(index);
+            const ImVec2 position(start.x + index * (swatch + spacing), start.y + 3.0f);
+            ImGui::SetCursorScreenPos(position);
+            const ImGuiID swatchId = ImGui::GetID("##swatch");
+            const bool pressed = ImGui::InvisibleButton("##swatch", ImVec2(swatch, swatch));
+            const bool hovered = ImGui::IsItemHovered();
+            const bool held = ImGui::IsItemActive();
+            if (ImGui::IsItemActivated()) UiFeedback::Play(UiFeedback::Sound::Click);
+            if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            const bool selected = overlayState.uiAccent == index;
+            if (pressed) {
                 overlayState.uiAccent = index;
                 ApplyAccent(index);
             }
-            UiWidgets::EndDials();
-            UiWidgets::EndRings();
+            const AccentPreset& preset = kAccentPresets[index];
+            const ImVec2 center(position.x + swatch * 0.5f, position.y + swatch * 0.5f);
+            const float radius = swatch * 0.5f * InteractionScale(swatchId, held);
+            // The chosen colour gets a ring outside it with a gap, so the
+            // colour itself is never tinted by its indicator.
+            if (selected || hovered) drawList->AddCircle(center, swatch * 0.5f + 3.0f, ScaleAlpha(selected ? Palette::Text : Palette::BorderStrong, alpha), 32, 2.0f);
+            drawList->AddCircleFilled(center, radius - (selected ? 1.5f : 0.0f), ScaleAlpha(IM_COL32(preset.r, preset.g, preset.b, 255), alpha), 32);
+            ImGui::RenderNavCursor(ImRect(position, ImVec2(position.x + swatch, position.y + swatch)), swatchId);
+            if (hovered) UiWidgets::Tooltip(preset.name);
+            ImGui::PopID();
+        }
+        UiWidgets::EndRow();
+    }
+
+    void RenderInterfaceScale() {
+        struct ScalePreset {
+            const char* label;
+            float value;
+        };
+        static constexpr ScalePreset presets[] = {
+            {"75%", 0.75f}, {"100%", 1.00f}, {"125%", 1.25f}, {"150%", 1.50f}, {"175%", 1.75f},
+        };
+        constexpr int presetCount = IM_ARRAYSIZE(presets);
+        constexpr int custom = presetCount;
+        // Custom stays chosen while its slider is used, even on a preset's value.
+        static bool customChosen = false;
+
+        const char* labels[presetCount + 1];
+        int chosen = custom;
+        for (int index = 0; index < presetCount; ++index) {
+            labels[index] = presets[index].label;
+            if (!customChosen && std::fabs(UiScale::Clamp(overlayState.uiScale) - presets[index].value) < 0.005f) chosen = index;
+        }
+        labels[custom] = "Custom";
+        if (UiWidgets::SegmentedRow("uiScalePresets", "Size", labels, presetCount + 1, &chosen)) {
+            customChosen = chosen == custom;
+            if (!customChosen) overlayState.uiScale = UiScale::Clamp(presets[chosen].value);
         }
 
-        void SizeDials() {
-            struct SizePreset {
-                const char* name;
-                const char* text;
-                float scale;
-            };
-            static constexpr SizePreset kSizes[] = {
-                {"Small", "75%", 0.75f}, {"Normal", "100%", 1.00f}, {"Large", "125%", 1.25f}, {"Larger", "150%", 1.50f}, {"Largest", "175%", 1.75f},
-            };
-            UiWidgets::BeginRings("Interface size");
-            UiWidgets::BeginDials(IM_ARRAYSIZE(kSizes) + 1);
-            for (const SizePreset& size : kSizes) {
-                UiWidgets::DialContent content;
-                content.text = size.text;
-                content.amount = (size.scale - UiScale::kMinimum) / (UiScale::kMaximum - UiScale::kMinimum);
-                if (UiWidgets::DialOption(size.name, size.name, content, nullptr, std::fabs(UiScale::Current() - size.scale) < 0.005f)) overlayState.uiScale = size.scale;
-            }
-            // The menu zooms about the pointer, so the dial stays under it.
-            UiWidgets::DialAmount("uiScale", "Exact size", &overlayState.uiScale, UiScale::kMinimum, UiScale::kMaximum, WriteScale);
-            UiWidgets::EndDials();
-            UiWidgets::EndRings();
+        // The size follows the slider as it moves; the menu zooms about the
+        // pointer, so the knob stays under it.
+        if (BeginReveal("uiScaleCustom", chosen == custom)) {
+            UiWidgets::SliderRow("uiScale", "Custom size", &overlayState.uiScale, UiScale::kMinimum, UiScale::kMaximum, "%.2fx");
+            EndReveal();
         }
+    }
 
-        // A loudspeaker with two waves in front of it.
-        void DrawSoundIcon(ImDrawList* draw, const ImVec2 center, const float size, const ImU32 color, int) {
-            const float left = center.x - size * 0.95f;
-            const float horn = center.x - size * 0.05f;
-            draw->AddRectFilled(ImVec2(left, center.y - size * 0.32f), ImVec2(left + size * 0.5f, center.y + size * 0.32f), color, size * 0.08f);
-            const ImVec2 cone[] = {ImVec2(left + size * 0.4f, center.y - size * 0.3f), ImVec2(horn, center.y - size * 0.75f), ImVec2(horn, center.y + size * 0.75f), ImVec2(left + size * 0.4f, center.y + size * 0.3f)};
-            draw->AddConvexPolyFilled(cone, IM_ARRAYSIZE(cone), color);
-            for (const float radius : {size * 0.5f, size * 0.9f}) {
-                draw->PathArcTo(ImVec2(horn, center.y), radius, -0.8f, 0.8f, 16);
-                draw->PathStroke(color, ImDrawFlags_None, size * 0.18f);
-            }
-        }
-
-        void SoundDials() {
-            UiWidgets::BeginRings("Sounds");
-            UiWidgets::BeginDials(3);
-            UiWidgets::DialSwitch("Interface sounds", DrawSoundIcon, 0, &overlayState.uiSounds);
-            ImGui::BeginDisabled(!overlayState.uiSounds);
-            UiWidgets::DialAmount("uiSoundVolume", "Volume", &overlayState.uiSoundVolume, 0.0f, 100.0f, WritePercent);
-            UiWidgets::DialAmount("uiSoundPitch", "Pitch", &overlayState.uiSoundPitch, 60.0f, 140.0f, WritePercent);
-            ImGui::EndDisabled();
-            UiWidgets::EndDials();
-            UiWidgets::EndRings();
-        }
-
+    namespace {
         enum StreamerIcon {
             StreamerMe,
             StreamerOthers,
@@ -520,7 +524,7 @@ namespace OverlayMenuSections {
         }
 
         void DrawStreamerHideIcon(ImDrawList* draw, const ImVec2 center, const float iconSize, const ImU32 color, const int kind) {
-            // People read small at an icon's usual size.
+            // People read small at the cards' icon size.
             const float size = iconSize * 1.25f;
             if (kind == StreamerMe) {
                 DrawPerson(draw, center, size, color);
@@ -557,46 +561,63 @@ namespace OverlayMenuSections {
                 draw->AddRectFilled(panelMinimum, panelMaximum, color, 1.0f);
         }
 
-        // A dot that sends out waves to both sides, as live pictures are marked.
-        void DrawLiveIcon(ImDrawList* draw, const ImVec2 center, const float size, const ImU32 color, int) {
-            draw->AddCircleFilled(center, size * 0.28f, color, 16);
-            for (const float radius : {size * 0.62f, size * 1.05f}) {
-                for (const float side : {0.0f, std::numbers::pi_v<float>}) {
-                    draw->PathArcTo(center, radius, side - 0.75f, side + 0.75f, 16);
-                    draw->PathStroke(color, ImDrawFlags_None, size * 0.18f);
-                }
-            }
+        float CardWidth(const int count) {
+            const float gap = ImGui::GetStyle().ItemSpacing.x;
+            return std::floor((ImGui::GetContentRegionAvail().x - gap * static_cast<float>(count - 1)) / static_cast<float>(count));
         }
 
-        void StreamerDials() {
-            UiWidgets::BeginRings("Streaming");
-            UiWidgets::BeginDials(5);
-            UiWidgets::DialSwitch("Streamer mode", DrawLiveIcon, 0, &overlayState.streamerMode, "Hides player names in the game and in Wolper. Match IDs and dates, player IDs and ranked stats are hidden too.");
-            ImGui::BeginDisabled(!overlayState.streamerMode);
-            UiWidgets::DialSwitch("Hide my name", DrawStreamerHideIcon, StreamerMe, &overlayState.streamerHideLocal, "Yours shows as You.");
-            UiWidgets::DialSwitch("Hide others", DrawStreamerHideIcon, StreamerOthers, &overlayState.streamerHideOthers, "Everyone else's shows as Player.");
+        void StreamerModeCards() {
+            const float gap = ImGui::GetStyle().ItemSpacing.x;
+            UiWidgets::SubHeader("Hide");
+            const ImVec2 hideSize(CardWidth(3), 0.0f);
+            UiWidgets::ToggleCard("hideLocal", "My name", overlayState.streamerHideLocal ? "Shows as You" : "Shown", &overlayState.streamerHideLocal, hideSize, DrawStreamerHideIcon, StreamerMe);
+            ImGui::SameLine(0.0f, gap);
+            UiWidgets::ToggleCard("hideOthers", "Other players", overlayState.streamerHideOthers ? "Shows as Player" : "Shown", &overlayState.streamerHideOthers, hideSize, DrawStreamerHideIcon, StreamerOthers);
+            ImGui::SameLine(0.0f, gap);
             // Friends are other players, so they show whenever other players do.
             bool hideFriends = overlayState.streamerHideOthers && overlayState.streamerHideFriends;
             ImGui::BeginDisabled(!overlayState.streamerHideOthers);
-            if (UiWidgets::DialSwitch("Hide friends", DrawStreamerHideIcon, StreamerFriends, &hideFriends, "Friends and your party show as Player too.")) overlayState.streamerHideFriends = hideFriends;
+            if (UiWidgets::ToggleCard("hideFriends", "Friends and party", hideFriends ? "Shows as Player" : "Shown", &hideFriends, hideSize, DrawStreamerHideIcon, StreamerFriends)) overlayState.streamerHideFriends = hideFriends;
             ImGui::EndDisabled();
-            static constexpr UiWidgets::Segment kWhere[] = {{"Game and Wolper"}, {"Only the game", nullptr, true, "Wolper's own panels keep showing names and IDs."}};
-            int where = overlayState.streamerGameOnly ? 1 : 0;
-            if (UiWidgets::DialChoice("streamerWhere", "Where", DrawStreamerWhereIcon, kWhere, IM_ARRAYSIZE(kWhere), &where)) overlayState.streamerGameOnly = where == 1;
-            ImGui::EndDisabled();
-            UiWidgets::EndDials();
-            UiWidgets::EndRings();
+
+            ImGui::Dummy(ImVec2(0.0f, std::round(ImGui::GetFontSize() * 0.3f)));
+            UiWidgets::SubHeader("Where");
+            const ImVec2 whereSize(CardWidth(2), 0.0f);
+            if (UiWidgets::ChoiceCard("everywhere", "Game and Wolper", nullptr, nullptr, !overlayState.streamerGameOnly, whereSize, DrawStreamerWhereIcon, 0)) overlayState.streamerGameOnly = false;
+            ImGui::SameLine(0.0f, gap);
+            if (UiWidgets::ChoiceCard("gameOnly", "Only the game", nullptr, "Wolper's own panels keep showing names and IDs.", overlayState.streamerGameOnly, whereSize, DrawStreamerWhereIcon, 1)) overlayState.streamerGameOnly = true;
         }
     } // namespace
 
     void RenderAppearanceSection() {
-        UiWidgets::PageHeader("Appearance");
-        UiWidgets::BeginGroups(2);
-        AccentDials();
-        SizeDials();
-        SoundDials();
-        StreamerDials();
-        UiWidgets::EndGroups();
+        UiWidgets::PageHeader("Appearance", "Colour, size, sounds, and streaming.");
+
+        UiWidgets::BeginSection("Colour");
+        AccentSwatches();
+        UiWidgets::EndSection();
+
+        UiWidgets::BeginSection("Interface size");
+        RenderInterfaceScale();
+        UiWidgets::EndSection();
+
+        UiWidgets::BeginSection("Sounds");
+        UiWidgets::SwitchRow("Interface sounds", &overlayState.uiSounds);
+        if (BeginReveal("interfaceSoundControls", overlayState.uiSounds)) {
+            UiWidgets::SliderRow("uiSoundVolume", "Volume", &overlayState.uiSoundVolume, 0.0f, 100.0f, "%.0f%%");
+            UiWidgets::SliderRow("uiSoundPitch", "Pitch", &overlayState.uiSoundPitch, 60.0f, 140.0f, "%.0f%%");
+            EndReveal();
+        }
+        UiWidgets::EndSection();
+
+        UiWidgets::BeginSection("Streaming");
+        UiWidgets::SwitchRow("Streamer mode", &overlayState.streamerMode, "Hides player names in the game and in Wolper: yours shows as You, everyone else's as Player. Match IDs and dates, player IDs and ranked stats are hidden too.");
+        if (BeginReveal("streamerModeOptions", overlayState.streamerMode)) {
+            UiWidgets::BeginBlock();
+            StreamerModeCards();
+            UiWidgets::EndBlock();
+            EndReveal();
+        }
+        UiWidgets::EndSection();
     }
 
     void BeginSectionFrame() {
@@ -604,7 +625,13 @@ namespace OverlayMenuSections {
     }
 
     void RenderSection(const int section) {
-        if (ProductExtension::RenderTab(section, ImGui::GetCurrentContext(), overlayState.uiAccent)) return;
+        bool widePage = false;
+        const bool rendered = ProductExtension::RenderTab(section, ImGui::GetCurrentContext(), overlayState.uiAccent, &widePage);
+        if (widePage)
+            g_widePages.insert(section);
+        else
+            g_widePages.erase(section);
+        if (rendered) return;
         if (section == MenuSection::Keybinds) {
             RenderKeybindsSection();
         } else if (section == MenuSection::Appearance) {
@@ -621,7 +648,8 @@ namespace OverlayMenuSections {
             const bool open = overlayState.menuOpen.load(std::memory_order_acquire);
             const bool rebinding = g_productExtensionRebinding;
             g_productExtensionRebinding = false;
-            const bool rendered = ProductExtension::RenderTab(section, ImGui::GetCurrentContext(), overlayState.uiAccent);
+            bool widePage = false;
+            const bool rendered = ProductExtension::RenderTab(section, ImGui::GetCurrentContext(), overlayState.uiAccent, &widePage);
             if (!rendered && section == MenuSection::Keybinds) RenderKeybindsSection();
             if (!rendered && section == MenuSection::Appearance) RenderAppearanceSection();
             const bool waiting = g_productExtensionRebinding;
@@ -639,6 +667,10 @@ namespace OverlayMenuSections {
         const bool waiting = RenderSectionOutOfSight(section);
         g_productExtensionRebinding = g_productExtensionRebinding || waiting;
         return IsRebinding();
+    }
+
+    bool WantsWidePage(const int section) {
+        return g_widePages.contains(section);
     }
 
     bool IsRebinding() {

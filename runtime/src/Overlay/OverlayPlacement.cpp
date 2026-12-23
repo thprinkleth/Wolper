@@ -5,7 +5,6 @@
 #include "src/Game/GameContext.h"
 #include "src/Overlay/OverlayMenuTheme.h"
 #include "src/Overlay/UiWidgets.h"
-#include "src/Runtime/ProductExtension.h"
 #include "src/State/OverlayState.h"
 
 namespace OverlayPlacement {
@@ -79,10 +78,7 @@ namespace OverlayPlacement {
         ImGui::GetForegroundDrawList()->AddRect(outlineMin, outlineMax, ImGui::GetColorU32(ImGuiCol_SliderGrab), Metrics::WindowRounding + outset, 0, hovered || dragging_ ? 2.0f : 1.0f);
 
         const MoveEnd end = DrawBar(panelMin, panelMax, spot, original);
-        if (end != MoveEnd::None) {
-            End();
-            ProductExtension::ReopenMenu();
-        }
+        if (end != MoveEnd::None) End();
         return end;
     }
 

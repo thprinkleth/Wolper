@@ -74,20 +74,16 @@ namespace OverlayMenuTheme {
         inline constexpr float WindowRounding = 12.0f;
         inline constexpr float CardRounding = 10.0f;
         inline constexpr float ControlRounding = 7.0f;
+        inline constexpr float CardPadding = 16.0f;
         // Dependent options sit this far in from the option they depend on.
         inline constexpr float RevealIndent = 22.0f;
-        // Height the dock takes at the bottom of the window, with its margin.
-        inline constexpr float DockHeight = 76.0f;
         // The menu keeps this much room under every page so its end can
         // scroll clear of the dock floating over the bottom of the window.
-        // UiWidgets::PageRoom leaves it free for content that fills the page.
-        inline constexpr float PageBottomSpacing = DockHeight;
-        // The band along the top of the window with the brand, the page's
-        // header and the menu's buttons, and what the buttons take of it.
-        inline constexpr float ToolbarHeight = 52.0f;
-        inline constexpr float ToolbarButtonsWidth = 132.0f;
-        // From the window's sides to the page.
-        inline constexpr float PageMargin = 20.0f;
+        // Cards that fill the height and scroll a list inside them stop
+        // this far above the bottom.
+        inline constexpr float PageBottomSpacing = 96.0f;
+        // Height the dock takes at the bottom of the window, with its margin.
+        inline constexpr float DockHeight = 76.0f;
     } // namespace Metrics
 
     // Faces in the host atlas. CommonImGuiInit loads the semibold body face
@@ -137,4 +133,9 @@ namespace OverlayMenuTheme {
     // Press feedback: a critically damped squash while held that settles
     // back to 1 without ringing.
     float InteractionScale(ImGuiID id, bool active);
+    // Dependent options shown while `open` is set, indented under the option
+    // they depend on. The group appears at full height and only fades in, so
+    // nothing below it slides.
+    bool BeginReveal(const char* strId, bool open);
+    void EndReveal();
 } // namespace OverlayMenuTheme

@@ -70,7 +70,7 @@ namespace SetupSheet {
             ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
             ImGui::PopID();
-            OverlayBackdrop::ReleaseBlur();
+            OverlayBackdrop::Release();
             return false;
         }
 
