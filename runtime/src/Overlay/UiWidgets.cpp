@@ -1740,56 +1740,79 @@ namespace UiWidgets {
         return pressed;
     }
 
+    namespace {
+        struct Hold {
+            ImVec2 minimum;
+            ImVec2 maximum;
+            float progress = 0.0f;
+            bool pointedAt = false;
+            bool done = false;
+        };
+
+        // A hold button without its icon or label. `idle` is its fill while nothing is on it.
+        Hold HoldGround(const char* strId, const ImVec2& size, const float seconds, const char* tooltip, const ImU32 idle) {
+            ImGui::PushID(strId);
+            const ImVec2 position = ImGui::GetCursorScreenPos();
+            const ImGuiID id = ImGui::GetID("##hold");
+            ImGui::InvisibleButton("##hold", size);
+            const bool hovered = ImGui::IsItemHovered();
+            const bool held = ImGui::IsItemActive();
+            if (ImGui::IsItemActivated()) UiFeedback::Play(UiFeedback::Sound::Click);
+            if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+            // How far the hold has come, and whether this hold already fired, so it fires once until let go.
+            ImGuiStorage* storage = ImGui::GetStateStorage();
+            const ImGuiID progressKey = ImGui::GetID("##progress");
+            const ImGuiID firedKey = ImGui::GetID("##fired");
+            float progress = storage->GetFloat(progressKey, 0.0f);
+            bool fired = storage->GetBool(firedKey, false);
+            if (!held) fired = false;
+            // Let go early, it empties four times as fast as it filled.
+            const float step = OverlayMenuTheme::FrameDelta() / (std::max)(0.05f, seconds);
+            progress = held && !fired ? (std::min)(1.0f, progress + step) : (std::max)(0.0f, progress - step * 4.0f);
+            const bool done = held && !fired && progress >= 1.0f;
+            if (done) {
+                fired = true;
+                progress = 0.0f;
+                UiFeedback::Play(UiFeedback::Sound::Click);
+            }
+            storage->SetFloat(progressKey, progress);
+            storage->SetBool(firedKey, fired);
+
+            Hold hold{position, position + size, progress, hovered || held, done};
+            PressBounds(id, held, hold.minimum, hold.maximum);
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            const bool resting = !hold.pointedAt && progress <= 0.0f;
+            draw->AddRectFilled(hold.minimum, hold.maximum, resting ? idle : Col(Lerp(Palette::FillHover, Palette::Danger, 0.18f)), Metrics::ControlRounding);
+            // The danger colour rises from the foot of the button as it is held.
+            if (progress > 0.0f) {
+                const float top = hold.maximum.y - (hold.maximum.y - hold.minimum.y) * progress;
+                draw->PushClipRect(ImVec2(hold.minimum.x, top), hold.maximum, true);
+                draw->AddRectFilled(hold.minimum, hold.maximum, Col(Palette::Danger), Metrics::ControlRounding);
+                draw->PopClipRect();
+            }
+            ImGui::RenderNavCursor(ImRect(position, position + size), id);
+            if (tooltip && hovered) Tooltip(tooltip);
+            ImGui::PopID();
+            return hold;
+        }
+    } // namespace
+
     bool HoldButton(const char* strId, const Icon icon, const float seconds, const char* tooltip) {
         if (!strId) return false;
-
-        ImGui::PushID(strId);
         const float size = ImGui::GetFrameHeight();
-        const ImVec2 position = ImGui::GetCursorScreenPos();
-        const ImGuiID id = ImGui::GetID("##hold");
-        ImGui::InvisibleButton("##hold", ImVec2(size, size));
-        const bool hovered = ImGui::IsItemHovered();
-        const bool held = ImGui::IsItemActive();
-        if (ImGui::IsItemActivated()) UiFeedback::Play(UiFeedback::Sound::Click);
-        if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        const Hold hold = HoldGround(strId, ImVec2(size, size), seconds, tooltip, 0);
+        const ImU32 glyph = hold.progress > 0.5f ? Palette::Text : hold.pointedAt ? Palette::Danger : Palette::IconIdle;
+        DrawIconGlyph(ImGui::GetWindowDrawList(), icon, hold.minimum, hold.maximum, Col(glyph));
+        return hold.done;
+    }
 
-        // How far the hold has come, and whether this hold already fired, so it fires once until let go.
-        ImGuiStorage* storage = ImGui::GetStateStorage();
-        const ImGuiID progressKey = ImGui::GetID("##progress");
-        const ImGuiID firedKey = ImGui::GetID("##fired");
-        float progress = storage->GetFloat(progressKey, 0.0f);
-        bool fired = storage->GetBool(firedKey, false);
-        if (!held) fired = false;
-        // Let go early, it empties four times as fast as it filled.
-        const float step = OverlayMenuTheme::FrameDelta() / (std::max)(0.05f, seconds);
-        progress = held && !fired ? (std::min)(1.0f, progress + step) : (std::max)(0.0f, progress - step * 4.0f);
-        const bool done = held && !fired && progress >= 1.0f;
-        if (done) {
-            fired = true;
-            progress = 0.0f;
-            UiFeedback::Play(UiFeedback::Sound::Click);
-        }
-        storage->SetFloat(progressKey, progress);
-        storage->SetBool(firedKey, fired);
-
-        ImVec2 minimum = position;
-        ImVec2 maximum(position.x + size, position.y + size);
-        PressBounds(id, held, minimum, maximum);
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        if (hovered || held || progress > 0.0f) draw->AddRectFilled(minimum, maximum, Col(Lerp(Palette::FillHover, Palette::Danger, 0.18f)), Metrics::ControlRounding);
-        // The danger colour rises from the foot of the button as it is held.
-        if (progress > 0.0f) {
-            const float top = maximum.y - (maximum.y - minimum.y) * progress;
-            draw->PushClipRect(ImVec2(minimum.x, top), maximum, true);
-            draw->AddRectFilled(minimum, maximum, Col(Palette::Danger), Metrics::ControlRounding);
-            draw->PopClipRect();
-        }
-        const ImU32 glyph = progress > 0.5f ? Col(Palette::Text) : Col(hovered || held ? Palette::Danger : Palette::IconIdle);
-        DrawIconGlyph(draw, icon, minimum, maximum, glyph);
-        ImGui::RenderNavCursor(ImRect(position, ImVec2(position.x + size, position.y + size)), id);
-        if (tooltip && hovered) Tooltip(tooltip);
-        ImGui::PopID();
-        return done;
+    bool HoldButton(const char* label, const float seconds, const char* tooltip) {
+        if (!label) return false;
+        const Hold hold = HoldGround(label, ImVec2(ButtonWidth(label), ImGui::GetFrameHeight()), seconds, tooltip, Col(Palette::Fill));
+        const ImVec2 textSize(TextWidth(ImGui::GetFont(), FontSize(), label), FontSize());
+        ImGui::GetWindowDrawList()->AddText(Floor((hold.minimum + hold.maximum - textSize) * 0.5f), Col(Palette::Text), label);
+        return hold.done;
     }
 
     bool HotkeyButton(const char* strId, int& value, const float width, const HotkeyKind kind) {

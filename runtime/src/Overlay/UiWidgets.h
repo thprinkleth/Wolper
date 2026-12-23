@@ -157,9 +157,11 @@ namespace UiWidgets {
     bool IconButton(const char* strId, Icon icon, const char* tooltip = nullptr, ButtonKind kind = ButtonKind::Secondary);
     // An icon button's glyph alone, as large as in a button `size` wide.
     void DrawIcon(ImDrawList* draw, Icon icon, const ImVec2& center, float size, ImU32 color);
-    // An icon button for an action that can't be undone, in place of asking: it fires once held for `seconds`,
-    // filling with the danger colour from its foot as it is held and emptying again if let go early.
+    // A button for an action that can't be undone, in place of asking: it fires once held for `seconds`, filling
+    // with the danger colour from its foot as it is held and emptying again if let go early. The one with a label is as
+    // wide as a Button with it.
     bool HoldButton(const char* strId, Icon icon, float seconds, const char* tooltip = nullptr);
+    bool HoldButton(const char* label, float seconds, const char* tooltip = nullptr);
     // A keycap that shows the bound key; click it, then press a key.
     bool HotkeyButton(const char* strId, int& value, float width = kHotkeyButtonWidth, HotkeyKind kind = HotkeyKind::Feature);
     bool IsHotkeyRebinding();

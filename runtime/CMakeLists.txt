@@ -254,6 +254,7 @@ set(WOLPER_RUNTIME_COMMON_SOURCES
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/OverlayBackdrop.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/OverlayController.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/OverlayTexture.cpp"
+    "${WOLPER_RUNTIME_ROOT}/src/Overlay/SavedData.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/SetupSheet.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/UiFeedback.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/UiScale.cpp"

@@ -87,6 +87,13 @@ controls.
   match, is a `HoldButton` rather than a second button asking to confirm: held
   for half a second it fills with the danger colour from its foot and acts, and
   let go early it empties again.
+- A product that keeps files or lists of the player's own ends its settings
+  with `SavedData::Section`: a row for each kind, with how many there are and
+  their size, and a Delete for all of it. Delete is a `HoldButton` held for a
+  second, and its tooltip names what goes, how much and what goes with it.
+  Kinds that a player may want to keep apart, such as recordings and stats,
+  are rows of their own. What the game or Wolper itself needs to work is left
+  out.
 - Free-form content inside a list (a picker, a preview, a set of tiles) goes
   in `BeginBlock` / `EndBlock`. Content that is not a list goes in a card
   (`BeginCard`) under a `SectionHeader`.
