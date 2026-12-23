@@ -101,9 +101,13 @@ controls.
   columns, each under its name, with the room between them doing the
   separating, not lines. `PageRoom` says how tall it can be and a `Region`
   lays a part out in its column. Settings on such a view keep their list and
-  their usual rows. Tables with many columns do not share a row to fit the
-  window: the page scrolls as a whole, and a long table starts with its first
-  rows and a "Show all" button instead of scrolling in itself.
+  their usual rows. Several tables stand side by side so all of them are seen
+  without scrolling: each with the columns and as many of its first rows as
+  the window has room for. A "Show all" button under one shows its other rows
+  in place, "Show fewer" takes them back, and the page scrolls as a whole. No
+  table scrolls in itself. A figure whose column has no room is told while its
+  row is pointed at. What a figure is made of can stand beside it as a bar in
+  the parts' colours, with their icons, names and shares on hover.
 - Dependent options sit indented under the option they depend on, inside the
   same list: `BeginReveal` when they only exist while it is on, or an indent
   of `Metrics::RevealIndent` (with `BeginDisabled` when they should stay

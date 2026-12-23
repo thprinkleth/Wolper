@@ -66,6 +66,15 @@ namespace OverlayMenuTheme {
             inline constexpr ImU32 Pink = IM_COL32(229, 115, 168, 255);
             inline constexpr ImU32 Grey = IM_COL32(138, 138, 147, 255);
         } // namespace Hue
+
+        // The colour of a party's players, the parties of a match numbered
+        // from 1 with your team's first, the same on every list of players.
+        constexpr ImU32 Party(int number) {
+            constexpr ImU32 colors[] = {
+                IM_COL32(108, 203, 255, 255), IM_COL32(236, 146, 84, 255), IM_COL32(190, 132, 255, 255), IM_COL32(82, 222, 178, 255), IM_COL32(255, 126, 191, 255), IM_COL32(130, 151, 255, 255),
+            };
+            return colors[static_cast<unsigned>(number - 1) % (sizeof(colors) / sizeof(*colors))];
+        }
     } // namespace Palette
 
     namespace Metrics {

@@ -320,14 +320,17 @@ target_link_libraries(WolperRuntime PUBLIC
 # toolchain, gated by WOLPER_OBFUSCATE (OFF by default).
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/WolperObfuscatedLib.cmake")
 
-# MatchMessages carries the native lobby message-handler signatures and client
-# offsets; obfuscating and flattening it protects every DLL that links it.
+# These carry the native lobby message-handler signatures and client offsets;
+# obfuscating and flattening them protects every DLL that links them.
 wolper_add_obfuscated_lib(WolperRuntimeSensitive
     SOURCES
+        "${WOLPER_RUNTIME_ROOT}/src/Game/LobbyUpdates.cpp"
         "${WOLPER_RUNTIME_ROOT}/src/Game/MatchMessages.cpp"
     CONSTENC
+        LobbyUpdates
         MatchMessages
     FLATTEN
+        LobbyUpdates
         MatchMessages)
 
 # Records that OWNER uses product KIND VALUE and fails when another product
