@@ -142,12 +142,12 @@ foreach ($line in Get-Content -LiteralPath (Join-Path $binDirectory "wolper-pack
     }
 }
 
-$selectedNames = if ($Product -in @("all", "public")) {
-    @($packages.Keys)
+$selectedNames = @(if ($Product -in @("all", "public")) {
+    $packages.Keys
 } else {
     # A product folder selects all of its variants.
-    @($packages.Keys | Where-Object { $_ -eq $Product -or $packages[$_].Folder -eq $Product })
-}
+    $packages.Keys | Where-Object { $_ -eq $Product -or $packages[$_].Folder -eq $Product }
+})
 if ($selectedNames.Count -eq 0) {
     throw "Unknown product '$Product'. Available: $($packages.Keys -join ', ')"
 }
