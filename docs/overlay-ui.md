@@ -149,7 +149,22 @@ controls.
   in the order of its legend, which stands beside it, or under it where there
   is no room. Pointing at a part (`RingShareAt`) or its legend row lights it
   and names it in the middle. Amounts that are compared with each other and
-  not parts of one total stay bars.
+  not parts of one total stay bars. A ring fills its column with its legend
+  or stands in the column's middle, never alone at the page's edge.
+- Figures that sum a page up are large numbers over small muted names, on
+  columns they share with what stands over and under them.
+- A share does not say of how many. Where shares of different totals stand
+  under each other, such as win rates, each has a bar as long as its total,
+  split into its parts, with the counts after it.
+- A page of figures keeps its shape with little to show: places still to be
+  filled are drawn faint, a figure without a value is a dash, and bars for
+  one or two things stay short. With nothing to show at all, one message
+  stands in the middle of the page.
+- The parts of a page of figures answer each other. Pointing at one thing,
+  such as a result, a champion or a map, keeps what belongs to it at full
+  strength in the page's chart and lets the rest step back, and what is
+  pointed at in the chart is marked in the lists. This fades; nothing moves
+  for it.
 - Pictures of maps and champions stand where they are the information, such
   as which match a bar is, and never as decoration beside a setting.
 - Radii come from `Metrics` (window 12, list and card 10, control 7), so
@@ -188,6 +203,11 @@ controls.
   under the pointer stays where it is while they grow. A dragged icon
   follows the pointer, the others glide aside to open its new place, and
   once let go it glides into that place.
+- A page of figures comes up drawing them: a ring is drawn round from the
+  top while its figures count up with it, and bars grow to their length one
+  after the other, inside the room they end in and done well within a
+  second. A list sorted anew grows its bars again. With `ReduceMotion` all of
+  it stands at its end at once.
 - The interface size follows its slider while it is dragged. The menu zooms
   about the pointer, so the knob or segment under it stays there, and once
   let go a menu that sticks out past the screen slides back onto it.

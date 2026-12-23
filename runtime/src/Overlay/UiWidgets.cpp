@@ -2389,6 +2389,42 @@ namespace UiWidgets {
                 total += (std::max)(0.0f, shares[index].amount);
             return total;
         }
+
+        constexpr float kShareGap = 3.0f;
+        constexpr float kShareRounding = 6.0f;
+
+        // Where a part of the ring ends: a straight edge `inset` beside the radius at `angle`, with rounded corners.
+        struct RingEnd {
+            float angle = 0.0f;
+            float inset = 0.0f;
+            float rounding = 0.0f;
+        };
+
+        // Filled rather than stroked, since a stroke's ends are cut square and without smoothing.
+        void FillRingPart(ImDrawList* draw, const ImVec2& center, const float inner, const float outer, const RingEnd& first, const RingEnd& last, const ImU32 color) {
+            constexpr float Pi = std::numbers::pi_v<float>;
+            const auto at = [](const ImVec2& from, const float distance, const float angle) { return ImVec2(from.x + std::cos(angle) * distance, from.y + std::sin(angle) * distance); };
+            const auto turn = [](const RingEnd& end, const float distance) { return std::asin((std::min)(1.0f, (end.inset + end.rounding) / distance)); };
+            // Leaves its last point to the arc that follows, so no two points coincide.
+            const auto arc = [&](const ImVec2& middle, const float radius, const float from, const float to) {
+                const int steps = radius < 0.5f ? 1 : (std::max)(4, static_cast<int>(std::ceil(std::fabs(to - from) * radius / 6.0f)));
+                for (int step = 0; step < steps; ++step)
+                    draw->PathLineTo(at(middle, radius, from + (to - from) * static_cast<float>(step) / static_cast<float>(steps)));
+            };
+
+            const float outerFirst = first.angle + turn(first, outer - first.rounding);
+            const float outerLast = last.angle - turn(last, outer - last.rounding);
+            const float innerFirst = first.angle + turn(first, inner + first.rounding);
+            const float innerLast = last.angle - turn(last, inner + last.rounding);
+
+            arc(center, outer, outerFirst, outerLast);
+            arc(at(center, outer - last.rounding, outerLast), last.rounding, outerLast, last.angle + Pi * 0.5f);
+            arc(at(center, inner + last.rounding, innerLast), last.rounding, last.angle + Pi * 0.5f, innerLast + Pi);
+            arc(center, inner, innerLast, innerFirst);
+            arc(at(center, inner + first.rounding, innerFirst), first.rounding, innerFirst + Pi, first.angle + Pi * 1.5f);
+            arc(at(center, outer - first.rounding, outerFirst), first.rounding, first.angle - Pi * 0.5f, outerFirst);
+            draw->PathFillConcave(color);
+        }
     } // namespace
 
     void DrawRingShares(ImDrawList* draw, const ImVec2& center, const float radius, const float thickness, const RingShare* shares, const int count, const int lit) {
@@ -2399,23 +2435,35 @@ namespace UiWidgets {
             draw->AddCircle(center, radius, Col(shares[0].color), 0, thickness);
             return;
         }
-        const float gap = 3.0f / radius;
+        const float inner = radius - thickness * 0.5f;
+        const float outer = radius + thickness * 0.5f;
         float from = kTop;
         for (int index = 0; index < count; ++index) {
             const RingShare& share = shares[index];
-            const float to = from + (std::max)(0.0f, share.amount) / total * kTau;
-            const float start = from + gap * 0.5f;
-            // The thinnest share still shows.
-            const float end = (std::max)(start + 0.01f, to - gap * 0.5f);
-            const float sure = std::clamp(to - share.unsure / total * kTau, start, end);
+            if (share.amount <= 0.0f) continue;
+            const float to = from + share.amount / total * kTau;
+            // The thinnest share still shows, and gives up its gap and corners for that.
+            const float end = (std::max)(to, from + 2.0f / inner);
+            const float halfWidth = inner * std::sin((std::min)(end - from, 0.5f * kTau) * 0.5f);
+            const float inset = (std::min)(kShareGap * 0.5f, halfWidth - 0.75f);
+            const float rounding = (std::min)({kShareRounding, thickness * 0.5f, halfWidth - inset});
+            const RingEnd first{from, inset, rounding};
+            const RingEnd last{end, inset, rounding};
             const float strength = lit >= 0 && lit != index ? 0.3f : 1.0f;
-            const auto arc = [&](const float first, const float last, const float alpha) {
-                if (last <= first) return;
-                draw->PathArcTo(center, radius, first, last);
-                draw->PathStroke(ImGui::GetColorU32(share.color, alpha), ImDrawFlags_None, thickness);
-            };
-            arc(start, share.unsure > 0.0f ? sure : end, strength);
-            if (share.unsure > 0.0f) arc(sure, end, strength * 0.4f);
+            const ImU32 color = ImGui::GetColorU32(share.color, strength);
+            const ImU32 faint = ImGui::GetColorU32(share.color, strength * 0.4f);
+
+            // Too close to an end for a joint of its own, the share is wholly the one or the other.
+            const float joint = to - share.unsure / total * kTau;
+            const float corner = (inset + rounding) / inner;
+            if (share.unsure <= 0.0f || joint >= end - corner) {
+                FillRingPart(draw, center, inner, outer, first, last, color);
+            } else if (joint <= from + corner) {
+                FillRingPart(draw, center, inner, outer, first, last, faint);
+            } else {
+                FillRingPart(draw, center, inner, outer, first, {joint}, color);
+                FillRingPart(draw, center, inner, outer, {joint}, last, faint);
+            }
             from = to;
         }
     }
