@@ -62,20 +62,65 @@ pub struct Reader {
     server: Server,
 }
 
+/// One Wwise medium as its sound package holds it.
+fn medium(path: &str, offset: u64, size: usize) -> Result<Vec<u8>, String> {
+    let mut bytes = vec![0; size];
+    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    file.seek(SeekFrom::Start(offset)).and_then(|_| file.read_exact(&mut bytes)).map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
 /// `wolper.wem {path, offset, size}`: one Wwise medium of a sound package as a file a browser decodes, Ogg Vorbis
 /// or else WAV. The browser viewer plays the game's sounds itself, as it has no Wwise.
 fn wem_file(params: &J) -> Result<(J, Vec<Vec<u8>>), String> {
     let path = params["path"].as_str().ok_or("missing parameter path")?;
     let offset = params["offset"].as_u64().ok_or("missing parameter offset")?;
     let size = params["size"].as_u64().ok_or("missing parameter size")? as usize;
-    let mut bytes = vec![0; size];
-    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    file.seek(SeekFrom::Start(offset)).and_then(|_| file.read_exact(&mut bytes)).map_err(|e| e.to_string())?;
+    let bytes = medium(path, offset, size)?;
     if let Ok((ogg, info)) = vorbis::wem_to_ogg(&bytes) {
         return Ok((json!({ "type": "ogg", "channels": info.channels, "sampleRate": info.sample_rate, "duration": info.duration() }), vec![ogg]));
     }
     let pcm = audio::decode_any(&bytes).map_err(|e| e.to_string())?;
     Ok((json!({ "type": "wav", "channels": pcm.channels.len(), "sampleRate": pcm.sample_rate, "duration": pcm.duration() }), vec![audio::encode_wav(&pcm)]))
+}
+
+/// Four or six channels, in Vorbis's order, mixed for two speakers as a browser mixes them; one or two stay.
+fn for_two_speakers(channels: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
+    const SIDE: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    let mix = |parts: &[(usize, f32)]| -> Vec<f32> {
+        (0..channels[0].len()).map(|frame| parts.iter().map(|&(channel, share)| channels[channel][frame] * share).sum()).collect()
+    };
+    match channels.len() {
+        4 => vec![mix(&[(0, 0.5), (2, 0.5)]), mix(&[(1, 0.5), (3, 0.5)])],
+        6 => vec![mix(&[(0, 1.0), (1, SIDE), (3, SIDE)]), mix(&[(2, 1.0), (1, SIDE), (4, SIDE)])],
+        _ => channels,
+    }
+}
+
+/// One Wwise medium of a sound package as samples, on any thread. `receive` gets `{"channels", "sampleRate"}` and
+/// then the samples as 32-bit floats, each channel's after the one before, or the error text.
+///
+/// # Safety
+/// `path` points to that many bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wolper_upk_sound(path: *const u8, path_size: usize, offset: u64, size: usize, receive: Receive, context: *mut c_void) {
+    let sink = Sink { receive, context };
+    let path = std::slice::from_raw_parts(path, path_size);
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        let path = std::str::from_utf8(path).map_err(|_| "bad file name".to_string())?;
+        let sound = audio::decode_any(&medium(path, offset, size)?).map_err(|e| e.to_string())?;
+        let channels = for_two_speakers(sound.channels);
+        let samples: Vec<u8> = channels.iter().flatten().flat_map(|sample| sample.to_le_bytes()).collect();
+        Ok::<_, String>((json!({ "channels": channels.len(), "sampleRate": sound.sample_rate }), samples))
+    }));
+    match outcome {
+        Ok(Ok((format, samples))) => {
+            sink.give(RESULT, format.to_string().as_bytes());
+            sink.give(PAYLOAD, &samples);
+        }
+        Ok(Err(error)) => sink.give(ERROR, error.as_bytes()),
+        Err(_) => sink.give(ERROR, b"The sound could not be read."),
+    }
 }
 
 /// A reader with no folder open. `events` gets the progress events of its calls.

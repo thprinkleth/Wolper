@@ -35,6 +35,10 @@ namespace UpkTool {
 #ifdef __EMSCRIPTEN__
     // The browser's readers run in workers of their own: this starts their hosts, once, on the page's main thread.
     void StartWebReader();
+#else
+    // One Wwise medium of a sound package as samples, with no session and on any thread: "channels", one or two, and
+    // "sampleRate", with 32-bit floats as the payload, each channel's after the one before.
+    Reply ReadSound(const std::string& path, std::uint64_t offset, std::size_t size);
 #endif
 
     // The game's folder open in a reader, opened at its first call, as a caller whose answers are all kept elsewhere
