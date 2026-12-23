@@ -1,5 +1,6 @@
 #include "MenuLogo.h"
 
+#include <algorithm>
 #include <vector>
 #include <wincodec.h>
 
@@ -8,6 +9,8 @@
 
 namespace {
     constexpr wchar_t kLogoResource[] = L"WOLPERLOGO";
+    // Twice the toolbar's: sharp on a larger interface, and still enough pixels for its thin lines not to break up.
+    constexpr UINT kLoadedHeight = 60;
 
     OverlayTexture g_logo;
     IUnknown* g_logoDevice = nullptr;
@@ -50,6 +53,8 @@ namespace {
         IWICStream* stream = nullptr;
         IWICBitmapDecoder* decoder = nullptr;
         IWICBitmapFrameDecode* frame = nullptr;
+        IWICFormatConverter* blended = nullptr;
+        IWICBitmapScaler* scaler = nullptr;
         IWICFormatConverter* converter = nullptr;
 
         HRESULT result = g_factory->CreateStream(&stream);
@@ -60,15 +65,28 @@ namespace {
             result = g_factory->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnLoad, &decoder);
         }
         if (SUCCEEDED(result)) result = decoder->GetFrame(0, &frame);
-        if (SUCCEEDED(result)) result = g_factory->CreateFormatConverter(&converter);
-        if (SUCCEEDED(result)) {
-            result = converter->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
-        }
-
         UINT width = 0;
         UINT height = 0;
-        if (SUCCEEDED(result)) result = converter->GetSize(&width, &height);
+        if (SUCCEEDED(result)) result = frame->GetSize(&width, &height);
         if (SUCCEEDED(result) && (width == 0 || height == 0)) result = E_FAIL;
+
+        // Scaled with its alpha multiplied in, or the clear pixels' colour would darken the edges.
+        if (SUCCEEDED(result)) result = g_factory->CreateFormatConverter(&blended);
+        if (SUCCEEDED(result)) {
+            result = blended->Initialize(frame, GUID_WICPixelFormat32bppPRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
+        }
+        if (SUCCEEDED(result)) result = g_factory->CreateBitmapScaler(&scaler);
+        if (SUCCEEDED(result)) {
+            if (height > kLoadedHeight) {
+                width = (std::max)(1u, (width * kLoadedHeight + height / 2) / height);
+                height = kLoadedHeight;
+            }
+            result = scaler->Initialize(blended, width, height, WICBitmapInterpolationModeFant);
+        }
+        if (SUCCEEDED(result)) result = g_factory->CreateFormatConverter(&converter);
+        if (SUCCEEDED(result)) {
+            result = converter->Initialize(scaler, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
+        }
 
         std::vector<BYTE> pixels;
         if (SUCCEEDED(result)) {
@@ -84,6 +102,8 @@ namespace {
         }
 
         Release(converter);
+        Release(scaler);
+        Release(blended);
         Release(frame);
         Release(decoder);
         Release(stream);
