@@ -207,7 +207,9 @@ DWORD WINAPI InitThread(LPVOID) {
     return 0;
 }
 
-BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID) {
+BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
+    // Without `reserved` only this module is unloaded.
+    if (reason == DLL_PROCESS_DETACH && reserved) ModuleState::processEnding.store(true, std::memory_order_relaxed);
     if (reason == DLL_PROCESS_ATTACH) {
         if constexpr (DebugLog::Enabled) {
             OutputDebugStringA("[Wolper debug] DLL_PROCESS_ATTACH received; starting deferred initialization.\n");
