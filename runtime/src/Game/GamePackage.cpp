@@ -14,6 +14,8 @@ namespace GamePackage {
 
         constexpr std::uint32_t kPackageTag = 0x9E2A83C1;
         constexpr std::uint32_t kPackageCompressionLzo = 0x2;
+        constexpr std::uint32_t kPackageBlocksMasked = 0x200;
+        constexpr std::uint8_t kBlockMask = 0x2A;
         constexpr std::uint32_t kBulkStoredInSeparateFile = 0x1;
         constexpr std::uint32_t kBulkCompressedZlib = 0x2;
         constexpr std::uint32_t kBulkCompressedLzo = 0x10;
@@ -152,7 +154,7 @@ namespace GamePackage {
         return text;
     }
 
-    bool DecompressChunk(const std::span<const std::uint8_t> data, const std::size_t offset, Bytes& output) {
+    bool DecompressChunk(const std::span<const std::uint8_t> data, const std::size_t offset, Bytes& output, const std::uint8_t mask) {
         Reader reader(data, offset);
         const auto tag = reader.Read<std::uint32_t>();
         const auto blockSize = reader.Read<std::uint32_t>();
@@ -168,8 +170,15 @@ namespace GamePackage {
         }
         if (reader.Failed()) return false;
         output.reserve(output.size() + uncompressedSize);
+        Bytes unmasked;
         for (const auto [compressed, uncompressed] : blocks) {
-            const std::span<const std::uint8_t> block = reader.Take(compressed);
+            std::span<const std::uint8_t> block = reader.Take(compressed);
+            if (mask != 0) {
+                unmasked.assign(block.begin(), block.end());
+                for (std::uint8_t& byte : unmasked)
+                    byte ^= mask;
+                block = unmasked;
+            }
             if (reader.Failed() || !DecompressLzo(block, uncompressed, output)) return false;
         }
         return !reader.Failed();
@@ -208,6 +217,7 @@ namespace GamePackage {
                     chunks_.push_back(chunk);
                 }
                 if (header.Failed() || (!chunks_.empty() && !(compression & kPackageCompressionLzo))) return false;
+                if (compression & kPackageBlocksMasked) mask_ = kBlockMask;
 
                 const std::uint64_t prefixSize = chunks_.empty() ? fileSize_ : chunks_.front().offset;
                 if (prefixSize > kMaxPackageSize) return false;
@@ -264,7 +274,7 @@ namespace GamePackage {
                 if (!chunk.read) {
                     chunk.read = true;
                     const std::optional<Bytes> compressed = chunk.size <= kMaxPackageSize ? ReadAt(chunk.compressedOffset, chunk.compressedSize) : std::nullopt;
-                    if (!compressed || !DecompressChunk(*compressed, 0, chunk.data) || chunk.data.size() != chunk.size) chunk.data.clear();
+                    if (!compressed || !DecompressChunk(*compressed, 0, chunk.data, mask_) || chunk.data.size() != chunk.size) chunk.data.clear();
                 }
                 return chunk.data.empty() ? nullptr : &chunk.data;
             }
@@ -281,6 +291,7 @@ namespace GamePackage {
             std::ifstream file_;
             std::uint64_t fileSize_ = 0;
             std::size_t headerSize_ = 0;
+            std::uint8_t mask_ = 0;
             Bytes prefix_;
             std::vector<Chunk> chunks_;
         };

@@ -82,8 +82,9 @@ namespace GamePackage {
 
     // Appends the bytes of the compressed chunk at `offset` of data: a tagged
     // header, a size table and its LZO blocks. Shader code stores use the
-    // same form as packages and texture file caches.
-    bool DecompressChunk(std::span<const std::uint8_t> data, std::size_t offset, std::vector<std::uint8_t>& output);
+    // same form as packages and texture file caches. The blocks of the packages
+    // the game always has loaded are XORed with a mask, their size table isn't.
+    bool DecompressChunk(std::span<const std::uint8_t> data, std::size_t offset, std::vector<std::uint8_t>& output, std::uint8_t mask = 0);
 
     struct Import {
         std::string className;
