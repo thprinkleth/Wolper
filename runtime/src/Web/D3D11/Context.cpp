@@ -25,6 +25,8 @@ namespace D3D11Web {
         constexpr double GroupsKeptSeconds = 30;
         constexpr double PipelinesKeptSeconds = 600;
         constexpr std::size_t SpareReadbacks = 4;
+        // The keys of the layer's own shader modules, beside the hashes of translated ones.
+        constexpr std::uint64_t EmptyPixelModule = 1, ClearModule = 2;
 
         struct Hash {
             std::uint64_t value = 0xcbf29ce484222325ull;
@@ -519,6 +521,10 @@ namespace D3D11Web {
     void Context::ClearDepthStencilView(ID3D11DepthStencilView* target, UINT flags, FLOAT depth, UINT8 stencil) {
         auto* view = static_cast<DepthStencilView*>(target);
         if (!view) return;
+        if (pass_ && view->id == passDepth_ && !passReadOnlyDepth_ && !passReadOnlyStencil_ && !activeQuery_) {
+            ClearDepthInPass(flags, depth, stencil);
+            return;
+        }
         if (Attached(view->target)) EndPass();
         inputsDirty_ = true;
         Clear& clear = clears_[ClearKey(view->target)];
@@ -532,6 +538,67 @@ namespace D3D11Web {
             clear.clearStencil = true;
             clear.stencilValue = stencil;
         }
+    }
+
+    void Context::DiscardView(ID3D11View* view) {
+        // Clearing costs nothing as a pass begins, unlike loading what nothing reads.
+        constexpr FLOAT Nothing[4]{};
+        ComPtr<ID3D11RenderTargetView> target;
+        if (view && SUCCEEDED(view->QueryInterface(__uuidof(ID3D11RenderTargetView), reinterpret_cast<void**>(target.GetAddressOf())))) ClearRenderTargetView(target.Get(), Nothing);
+    }
+
+    // Draws the clear over the open pass, whose other targets would be written out and read back if it ended.
+    void Context::ClearDepthInPass(UINT flags, float depth, std::uint8_t stencil) {
+        const bool clearDepth = flags & D3D11_CLEAR_DEPTH, clearStencil = flags & D3D11_CLEAR_STENCIL;
+        Hash hash;
+        hash.Add(passFormats_);
+        hash.Add(passDepthFormat_);
+        hash.Add(passSamples_);
+        hash.Add(clearDepth);
+        hash.Add(clearStencil);
+        WGPURenderPipeline& pipeline = clearPipelines_[hash.value];
+        if (!pipeline) {
+            const std::string shader = "@vertex fn vs_main(@builtin(vertex_index) k: u32) -> @builtin(position) vec4f { return vec4f(f32(k & 1u) * 4.0 - 1.0, f32(k >> 1u) * 4.0 - 1.0, 0.0, 1.0); }\n"
+                                       "@fragment fn fs_main() {}\n";
+            std::array<WGPUColorTargetState, TargetSlots> targets{};
+            for (std::size_t k = 0; k < TargetSlots; ++k) {
+                targets[k] = WGPU_COLOR_TARGET_STATE_INIT;
+                targets[k].format = passFormats_[k];
+                targets[k].writeMask = WGPUColorWriteMask_None;
+            }
+            std::size_t targetCount = TargetSlots;
+            while (targetCount && passFormats_[targetCount - 1] == WGPUTextureFormat_Undefined)
+                --targetCount;
+
+            WGPUDepthStencilState written = WGPU_DEPTH_STENCIL_STATE_INIT;
+            written.format = passDepthFormat_;
+            written.depthWriteEnabled = clearDepth ? WGPUOptionalBool_True : WGPUOptionalBool_False;
+            written.depthCompare = WGPUCompareFunction_Always;
+            const WGPUStencilOperation operation = clearStencil ? WGPUStencilOperation_Replace : WGPUStencilOperation_Keep;
+            written.stencilFront = written.stencilBack = {WGPUCompareFunction_Always, operation, operation, operation};
+
+            WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
+            fragment.module = ModuleFor(ClearModule, shader);
+            fragment.entryPoint = Text("fs_main");
+            fragment.targetCount = targetCount;
+            fragment.targets = targets.data();
+            WGPURenderPipelineDescriptor descriptor = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+            descriptor.vertex.module = fragment.module;
+            descriptor.vertex.entryPoint = Text("vs_main");
+            descriptor.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+            descriptor.depthStencil = &written;
+            descriptor.multisample.count = passSamples_;
+            descriptor.fragment = &fragment;
+            pipeline = wgpuDeviceCreateRenderPipeline(device_->gpu, &descriptor);
+        }
+        wgpuRenderPassEncoderSetPipeline(pass_, pipeline);
+        // The triangle lies at the near plane, which the viewport puts at the depth to write.
+        wgpuRenderPassEncoderSetViewport(pass_, 0, 0, static_cast<float>(passWidth_), static_cast<float>(passHeight_), depth, depth);
+        wgpuRenderPassEncoderSetScissorRect(pass_, 0, 0, passWidth_, passHeight_);
+        wgpuRenderPassEncoderSetStencilReference(pass_, stencil);
+        wgpuRenderPassEncoderDraw(pass_, 3, 1, 0, 0);
+        passPipeline_ = nullptr;
+        viewportDirty_ = scissorDirty_ = stencilRefDirty_ = true;
     }
 
     void Context::FlushClears(const Texture* texture) {
@@ -707,7 +774,8 @@ namespace D3D11Web {
         DepthStencilView* depth = state_.depth.Get();
         if (!any && !depth) return false;
         const std::uint64_t depthId = depth ? depth->id : 0;
-        if (pass_ && ids == passColors_ && depthId == passDepth_) return true;
+        // Without a pixel shader nothing reaches the pass's color targets, so depth-only draws needn't break it.
+        if (pass_ && depthId == passDepth_ && (ids == passColors_ || (!any && !state_.pixelShader))) return true;
         EndPass();
         // A read-only depth view can't take a clear, so a clear still owed goes first.
         if (depth && (depth->readOnlyDepth || depth->readOnlyStencil)) FlushClears(depth->target.texture);
@@ -783,12 +851,14 @@ namespace D3D11Web {
         ForgetDrawState();
     }
 
-    void Context::EndFrame() {
+    bool Context::EndFrame() {
         FlushAllClears();
         Submit();
+        return submission_ != frameSubmission_;
     }
 
     void Context::BeginFrame() {
+        frameSubmission_ = submission_;
         now_ = emscripten_get_now() / 1000.0;
         if (++frame_ % 64 == 0) Purge();
         pipelineWorkMs_ = 0;
@@ -1454,7 +1524,7 @@ namespace D3D11Web {
         }
         WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
         if (!note->pixel.empty()) {
-            fragment.module = ModuleFor(ps ? pixelKey.value : 1, note->pixel);
+            fragment.module = ModuleFor(ps ? pixelKey.value : EmptyPixelModule, note->pixel);
             fragment.entryPoint = Text("fs_main");
             fragment.targetCount = targetCount;
             fragment.targets = targets.data();

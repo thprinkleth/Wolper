@@ -19,6 +19,9 @@ main thread only, as Direct3D's is used on one thread.
 
 - State is kept as Direct3D keeps it; a draw turns it into WebGPU's: the render pass follows the bound targets and
   breaks when they change or for clears, copies and resolves. Clears wait to become the next pass's load operation.
+- A break costs a tile-based GPU (every Apple one) the whole picture written out and read back, so the pass is kept
+  where it can be: depth-only draws on its depth stay in it, and clearing its depth is a draw. `DiscardView` clears the
+  target as its next pass begins, so contents nothing reads aren't loaded.
 - Render pipelines are immutable combinations, cached by shaders, input layout and the strides of the slots it reads,
   blend, rasterizer and depth-stencil states, topology, target formats, sample count and how each texture slot is
   bound.

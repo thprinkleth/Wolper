@@ -109,10 +109,11 @@ namespace D3D11Web {
         void RSGetViewports(UINT* count, D3D11_VIEWPORT* viewports) override;
         void ClearState() override;
         void Flush() override;
+        void DiscardView(ID3D11View* view) override;
         void SwapDeviceContextState(ID3DDeviceContextState* state, ID3DDeviceContextState** previous) override;
 
-        // Main thread: what was recorded goes to the GPU before ImGui draws the frame.
-        void EndFrame();
+        // Main thread: what was recorded goes to the GPU before ImGui draws the frame. False when the frame recorded nothing.
+        bool EndFrame();
         void BeginFrame();
         std::uint64_t DrawsOwed() const {
             return drawsOwed_;
@@ -214,6 +215,7 @@ namespace D3D11Web {
         void Submit();
         void FlushClears(const Texture* texture);
         void FlushAllClears();
+        void ClearDepthInPass(UINT flags, float depth, std::uint8_t stencil);
         std::uint64_t ClearKey(const ViewTarget& target) const;
         bool Attached(const ViewTarget& target) const;
         void Used(Texture* texture);
@@ -245,6 +247,7 @@ namespace D3D11Web {
         WGPUCommandEncoder encoder_ = nullptr;
         WGPURenderPassEncoder pass_ = nullptr;
         std::uint64_t submission_ = 1;
+        std::uint64_t frameSubmission_ = 1; // The submission this frame began with.
         std::uint64_t frame_ = 1;
         double now_ = 0;            // Seconds, when this frame began.
         double pipelineWorkMs_ = 0; // This frame's shader translation for new pipelines.
@@ -303,6 +306,7 @@ namespace D3D11Web {
         bool stencilRefDirty_ = true;
 
         std::unordered_map<std::uint64_t, Clear> clears_;
+        std::unordered_map<std::uint64_t, WGPURenderPipeline> clearPipelines_; // By the pass's formats and what they clear.
         Ring uniforms_;
         Ring data_;
 

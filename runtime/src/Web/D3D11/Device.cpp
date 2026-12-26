@@ -665,7 +665,7 @@ namespace D3D11Web {
                 made->BeginFrame();
                 made->context->BeginFrame();
             },
-            [made] { made->context->EndFrame(); });
+            [made] { return made->context->EndFrame(); });
         return made;
     }
 

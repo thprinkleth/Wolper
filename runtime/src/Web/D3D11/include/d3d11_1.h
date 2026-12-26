@@ -9,6 +9,7 @@ enum D3D11_1_CREATE_DEVICE_CONTEXT_STATE_FLAG {
 struct ID3DDeviceContextState : ID3D11DeviceChild {};
 
 struct ID3D11DeviceContext1 : ID3D11DeviceContext {
+    virtual void DiscardView(ID3D11View* view) = 0;
     virtual void SwapDeviceContextState(ID3DDeviceContextState* state, ID3DDeviceContextState** previous) = 0;
 };
 

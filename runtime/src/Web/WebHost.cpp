@@ -5,6 +5,8 @@
 #include <GLFW/glfw3.h>
 #include <GLFW/emscripten_glfw3.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <utility>
 #include <vector>
@@ -35,7 +37,10 @@ namespace Web {
             double lastFrameTime = 0; // The browser's time of the last frame drawn, in milliseconds.
             bool compressedTextures = false;
             std::vector<std::function<void()>> frameBegins;
-            std::vector<std::function<void()>> frameEnds;
+            std::vector<std::function<bool()>> frameEnds;
+            std::vector<std::byte> interfaceShown; // What ImGui drew on the canvas last, and what it draws this frame.
+            std::vector<std::byte> interfaceNow;
+            double shownAt = 0; // The browser's time of the last frame put on the canvas, in milliseconds.
         };
 
         Host host;
@@ -80,6 +85,7 @@ namespace Web {
             host.configuration.width = static_cast<std::uint32_t>(width);
             host.configuration.height = static_cast<std::uint32_t>(height);
             wgpuSurfaceConfigure(host.surface, &host.configuration);
+            host.interfaceShown.clear();
             return true;
         }
 
@@ -102,45 +108,48 @@ namespace Web {
             if (!context.InputEventsQueue.empty()) host.nextUnconvertedEvent = context.InputEventsQueue.back().EventId + 1;
         }
 
-        void DrawFrame(double frameTime) {
-            // The GLFW port applies a change of the page's size to the window only when polled.
-            glfwPollEvents();
-            if (!FollowCanvasSize()) return;
+        // Whether ImGui draws anything else than what the canvas shows, textures aside.
+        bool InterfaceChanged(const ImDrawData& drawn) {
+            std::vector<std::byte>& now = host.interfaceNow;
+            now.clear();
+            const auto add = [&now](const void* data, std::size_t size) {
+                const auto* bytes = static_cast<const std::byte*>(data);
+                now.insert(now.end(), bytes, bytes + size);
+            };
+            for (const ImDrawList* list : drawn.CmdLists) {
+                for (const ImDrawCmd& command : list->CmdBuffer) {
+                    const ImTextureID texture = command.GetTexID();
+                    add(&command.ClipRect, sizeof(command.ClipRect));
+                    add(&texture, sizeof(texture));
+                    add(&command.ElemCount, sizeof(command.ElemCount));
+                }
+                add(list->IdxBuffer.Data, static_cast<std::size_t>(list->IdxBuffer.size_in_bytes()));
+                add(list->VtxBuffer.Data, static_cast<std::size_t>(list->VtxBuffer.size_in_bytes()));
+            }
+            const bool changed = now != host.interfaceShown;
+            if (changed) host.interfaceShown.swap(now);
+            return changed;
+        }
+
+        bool TexturesWaiting(const ImDrawData& drawn) {
+            return drawn.Textures && std::any_of(drawn.Textures->begin(), drawn.Textures->end(), [](const ImTextureData* texture) { return texture->Status != ImTextureStatus_OK; });
+        }
+
+        void ShowFrame() {
             WGPUSurfaceTexture surfaceTexture{};
             wgpuSurfaceGetCurrentTexture(host.surface, &surfaceTexture);
             if (surfaceTexture.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal && surfaceTexture.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal) {
                 if (surfaceTexture.texture) wgpuTextureRelease(surfaceTexture.texture);
                 wgpuSurfaceConfigure(host.surface, &host.configuration);
+                host.interfaceShown.clear();
                 return;
             }
             WGPUTextureView target = wgpuTextureCreateView(surfaceTexture.texture, nullptr);
-            const Frame frame{host.device, host.queue, target, host.configuration.format, static_cast<int>(host.configuration.width), static_cast<int>(host.configuration.height)};
-
-            ImGui_ImplWGPU_NewFrame();
-            ImGui_ImplGlfw_NewFrame();
-            // Time moves by the browser's frame times, which step by whole refreshes as the picture does; the clock
-            // GLFW reads moves by when each frame's work began, which a busy frame before it delays.
-            if (host.lastFrameTime > 0 && frameTime > host.lastFrameTime) ImGui::GetIO().DeltaTime = static_cast<float>((frameTime - host.lastFrameTime) / 1000.0);
-            host.lastFrameTime = frameTime;
-            InScreenPixels();
-            UiScale::ApplyToFrame();
-            ImGui::NewFrame();
-            UiFeedback::BeginFrame(overlayState.uiSounds, overlayState.uiSoundVolume / 100.0f, overlayState.uiSoundPitch / 100.0f);
-            for (const auto& begin : host.frameBegins)
-                begin();
-            if (host.callbacks.build) host.callbacks.build(frame);
-            UiFeedback::EndFrame();
-            ImGui::Render();
-            for (const auto& end : host.frameEnds)
-                end();
-
             WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(host.device, nullptr);
-            if (host.callbacks.render) host.callbacks.render(encoder, frame);
             WGPURenderPassColorAttachment color{};
             color.view = target;
             color.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
-            // Whatever render drew stays; without it the page shows the clear colour.
-            color.loadOp = host.callbacks.render ? WGPULoadOp_Load : WGPULoadOp_Clear;
+            color.loadOp = WGPULoadOp_Clear;
             color.storeOp = WGPUStoreOp_Store;
             color.clearValue = {0.06, 0.06, 0.07, 1};
             WGPURenderPassDescriptor passDescription{};
@@ -156,6 +165,40 @@ namespace Web {
             wgpuCommandEncoderRelease(encoder);
             wgpuTextureViewRelease(target);
             wgpuTextureRelease(surfaceTexture.texture);
+        }
+
+        void DrawFrame(double frameTime) {
+            // The GLFW port applies a change of the page's size to the window only when polled.
+            glfwPollEvents();
+            if (!FollowCanvasSize()) return;
+
+            ImGui_ImplWGPU_NewFrame();
+            ImGui_ImplGlfw_NewFrame();
+            // Time moves by the browser's frame times, which step by whole refreshes as the picture does; the clock
+            // GLFW reads moves by when each frame's work began, which a busy frame before it delays.
+            if (host.lastFrameTime > 0 && frameTime > host.lastFrameTime) ImGui::GetIO().DeltaTime = static_cast<float>((frameTime - host.lastFrameTime) / 1000.0);
+            host.lastFrameTime = frameTime;
+            InScreenPixels();
+            UiScale::ApplyToFrame();
+            ImGui::NewFrame();
+            UiFeedback::BeginFrame(overlayState.uiSounds, overlayState.uiSoundVolume / 100.0f, overlayState.uiSoundPitch / 100.0f);
+            for (const auto& begin : host.frameBegins)
+                begin();
+            if (host.callbacks.build) host.callbacks.build();
+            UiFeedback::EndFrame();
+            ImGui::Render();
+
+            // The canvas keeps its picture until it is drawn on again, so one that would come out the same costs nothing,
+            // as while a replay is paused. Drawn now and then all the same, for what can't be told from here: a texture
+            // written over, or a page that was hidden.
+            constexpr double ShownAgainAfterMs = 500;
+            const ImDrawData& drawn = *ImGui::GetDrawData();
+            bool changed = InterfaceChanged(drawn) || TexturesWaiting(drawn) || frameTime - host.shownAt >= ShownAgainAfterMs;
+            for (const auto& end : host.frameEnds)
+                changed = end() || changed;
+            if (!changed) return;
+            host.shownAt = frameTime;
+            ShowFrame();
         }
 
         void Start() {
@@ -268,7 +311,7 @@ namespace Web {
         return host.queue;
     }
 
-    void AddFrameHooks(std::function<void()> begin, std::function<void()> end) {
+    void AddFrameHooks(std::function<void()> begin, std::function<bool()> end) {
         if (begin) host.frameBegins.push_back(std::move(begin));
         if (end) host.frameEnds.push_back(std::move(end));
     }
