@@ -157,6 +157,19 @@ provider with `Settings::RegisterProduct` (`runtime/src/Settings/Settings.*`)
 that owns its settings serialization. The settings service merges those fields
 into the product's JSON file and keeps the interface settings in `shared.json`.
 
+## Commits
+
+Every repository uses one-line [Conventional Commits](https://www.conventionalcommits.org):
+`type(scope): what changed`, for example `fix(replay): keep the camera outside shut gates`.
+
+- Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `build`, `ci`, `chore`.
+- The scope is the part that changed (`replay`, `hud`, `settings`). Leave it out when a change has no single part.
+- At most 72 characters, imperative, lower case, no full stop.
+- One commit holds one change. If the line needs an "and", it is probably two commits.
+- Add a body only for a reason the diff can't show, in three short lines at most. Test results, measurements and
+  what is still unchecked belong in the report, not in the commit.
+- A submodule update takes the product as its scope: `chore(matchledger): update for the new death screen`.
+
 ## Completion
 
 Review the diff for regressions and unnecessary complexity. Report what changed,
