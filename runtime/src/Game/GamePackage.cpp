@@ -20,7 +20,7 @@ namespace GamePackage {
         constexpr std::uint32_t kBulkCompressedZlib = 0x2;
         constexpr std::uint32_t kBulkCompressedLzo = 0x10;
         constexpr std::uint32_t kBulkUnused = 0x20;
-        constexpr std::size_t kMaxPackageSize = 256u * 1024u * 1024u;
+        constexpr std::size_t kMaxReadSize = 256u * 1024u * 1024u;
         constexpr unsigned int kMaxTextureSize = 4096;
         constexpr int kMaxProperties = 256;
 
@@ -160,7 +160,7 @@ namespace GamePackage {
         const auto blockSize = reader.Read<std::uint32_t>();
         reader.Skip(4); // compressed size
         const auto uncompressedSize = reader.Read<std::uint32_t>();
-        if (reader.Failed() || tag != kPackageTag || blockSize == 0 || uncompressedSize > kMaxPackageSize) return false;
+        if (reader.Failed() || tag != kPackageTag || blockSize == 0 || uncompressedSize > kMaxReadSize) return false;
 
         const std::size_t blockCount = (static_cast<std::size_t>(uncompressedSize) + blockSize - 1) / blockSize;
         std::vector<std::pair<std::uint32_t, std::uint32_t>> blocks;
@@ -220,7 +220,7 @@ namespace GamePackage {
                 if (compression & kPackageBlocksMasked) mask_ = kBlockMask;
 
                 const std::uint64_t prefixSize = chunks_.empty() ? fileSize_ : chunks_.front().offset;
-                if (prefixSize > kMaxPackageSize) return false;
+                if (prefixSize > kMaxReadSize) return false;
                 std::optional<Bytes> prefix = ReadAt(0, static_cast<std::size_t>(prefixSize));
                 if (!prefix) return false;
                 prefix_ = std::move(*prefix);
@@ -233,7 +233,7 @@ namespace GamePackage {
 
             // The decompressed bytes [offset, offset + size).
             std::optional<Bytes> Slice(const std::size_t offset, const std::size_t size) {
-                if (size > kMaxPackageSize || offset > kMaxPackageSize) return std::nullopt;
+                if (size > kMaxReadSize) return std::nullopt;
                 Bytes slice;
                 slice.reserve(size);
                 std::size_t position = offset;
@@ -273,7 +273,7 @@ namespace GamePackage {
             const Bytes* ChunkData(Chunk& chunk) {
                 if (!chunk.read) {
                     chunk.read = true;
-                    const std::optional<Bytes> compressed = chunk.size <= kMaxPackageSize ? ReadAt(chunk.compressedOffset, chunk.compressedSize) : std::nullopt;
+                    const std::optional<Bytes> compressed = chunk.size <= kMaxReadSize ? ReadAt(chunk.compressedOffset, chunk.compressedSize) : std::nullopt;
                     if (!compressed || !DecompressChunk(*compressed, 0, chunk.data, mask_) || chunk.data.size() != chunk.size) chunk.data.clear();
                 }
                 return chunk.data.empty() ? nullptr : &chunk.data;
