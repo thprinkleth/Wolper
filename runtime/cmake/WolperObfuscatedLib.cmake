@@ -1,7 +1,7 @@
 # Compiles selected sensitive, cold (not per-frame) sources through the Arkari
 # OLLVM toolchain into a static library that links into the otherwise-MSVC
 # product DLLs, so shipped code resists static cross-reference and call-graph
-# recovery. Hot per-frame render code stays native MSVC for performance. The
+# recovery. The passes slow code down a lot, so hot per-frame code stays out. The
 # gate is opt-in and OFF by default, so ordinary developer builds are
 # unaffected. This module names no product; each product opts in from its own
 # manifest.
@@ -80,9 +80,11 @@ endif()
 # obfuscation passes, then the objects are archived by the host toolchain
 # into a static library; clang-cl is MSVC-ABI compatible, so the objects and
 # the STL types that cross the boundary link into the MSVC DLLs unchanged.
-# DEFINITIONS reach every source in either case.
+# DEFINITIONS reach every source in either case. PLAIN leaves the passes out:
+# for public code, which has nothing to hide and runs faster from clang-cl than
+# from MSVC.
 function(wolper_add_obfuscated_lib TARGET)
-    cmake_parse_arguments(ARG "" "" "SOURCES;INCLUDE_DIRS;DEFINITIONS;CONSTENC;FLATTEN" ${ARGN})
+    cmake_parse_arguments(ARG "PLAIN" "" "SOURCES;INCLUDE_DIRS;DEFINITIONS;CONSTENC;FLATTEN" ${ARGN})
     if(NOT ARG_SOURCES)
         message(FATAL_ERROR
             "wolper_add_obfuscated_lib(${TARGET}) requires SOURCES")
@@ -146,7 +148,13 @@ function(wolper_add_obfuscated_lib TARGET)
         get_filename_component(_name "${_source}" NAME_WE)
         get_filename_component(_basename "${_source}" NAME)
         set(_object "${_object_directory}/${_name}.obj")
-        set(_source_flags ${WOLPER_OBFUSCATION_FLAGS})
+        if(ARG_PLAIN AND NOT _source IN_LIST WOLPER_OBF_EXTRA_SOURCES)
+            set(_action "Compiling")
+            set(_source_flags)
+        else()
+            set(_action "Obfuscating")
+            set(_source_flags ${WOLPER_OBFUSCATION_FLAGS})
+        endif()
         set(_notes "")
         if(("${_source}" IN_LIST WOLPER_OBF_FLATTEN)
                 OR ("${_basename}" IN_LIST WOLPER_OBF_FLATTEN)
@@ -187,7 +195,7 @@ function(wolper_add_obfuscated_lib TARGET)
                 "${_source}"
             DEPENDS "${_source}" "${WOLPER_RUNTIME_ROOT}/stdafx.h"
             DEPFILE "${_object}.d"
-            COMMENT "Obfuscating ${_name}.cpp${_notes}"
+            COMMENT "${_action} ${_name}.cpp${_notes}"
             COMMAND_EXPAND_LISTS
             VERBATIM)
         list(APPEND _objects "${_object}")
