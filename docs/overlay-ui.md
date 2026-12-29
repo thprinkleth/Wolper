@@ -133,9 +133,11 @@ controls.
   keys from the window's messages (`handleWndProc`) while it has the keyboard,
   so the game does not act on them too, and leaves letters alone: they are the
   game's abilities.
-- Every scrolling area ends with `ScrollAffordance`: a slim bar on its right
-  edge, always shown while there is more to see and draggable, and fades
-  where content continues past the edge.
+- Every scrolling area ends with `ScrollAffordance`: fades where content
+  continues past the edge, and a slim, draggable bar on its right edge that
+  only shows while the content moves or the pointer is there. A list on a
+  see-through panel over the game ends with `RowScrollAffordance`, which fades
+  the rows themselves.
 
 ## Look
 

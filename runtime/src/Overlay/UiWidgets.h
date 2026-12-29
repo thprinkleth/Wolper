@@ -239,17 +239,22 @@ namespace UiWidgets {
     // The part of that ring under `point`, or -1.
     int RingShareAt(const ImVec2& point, const ImVec2& center, float radius, float thickness, const RingShare* shares, int count);
 
-    // Shows what is left to scroll in the current scrolling window: a slim
-    // bar along its right edge, which can be dragged, and fades at the edges
-    // where more content waits. Call it last in the window. `bottomInset` is
-    // the height of chrome floating over the window's bottom, such as the
-    // dock; `background` is the colour behind the window, the page by
-    // default.
+    // Shows what is left to scroll in the current scrolling window: fades at
+    // the edges where more content waits, and a slim bar along its right edge
+    // while the content moves or the pointer is there, which can be dragged.
+    // Call it last in the window. `bottomInset` is the height of chrome
+    // floating over the window's bottom, such as the dock; `background` is
+    // the colour behind the window, the page by default.
     void ScrollAffordance(float bottomInset = 0.0f, ImU32 background = 0);
+    // The same for rows on a see-through surface, where a painted fade would
+    // show: the rows fade themselves, all that the window drew from
+    // `firstVertex` on, below a header that stays. The bar can't be dragged.
+    void RowScrollAffordance(float headerHeight = 0.0f, int firstVertex = 0);
     // Wheel scrolling in a child window glides to where the ticks add up
-    // instead of jumping. Call PrepareSmoothScroll with the child's id right
-    // before its BeginChild and FinishSmoothScroll right after it. Other
-    // scroll changes, such as SetScrollY, still land at once.
-    void PrepareSmoothScroll(const char* childId);
+    // instead of jumping, and comes to rest on a whole row when `rowHeight`
+    // is given. Call PrepareSmoothScroll with the child's id right before its
+    // BeginChild and FinishSmoothScroll right after it. Other scroll changes,
+    // such as SetScrollY, still land at once.
+    void PrepareSmoothScroll(const char* childId, float rowHeight = 0.0f);
     void FinishSmoothScroll();
 } // namespace UiWidgets

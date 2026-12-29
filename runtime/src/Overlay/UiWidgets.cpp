@@ -997,6 +997,8 @@ namespace {
         // just short of its target.
         float presented = 0.0f;
         float velocity = 0.0f;
+        // Wheel steps that don't add up to a row yet.
+        float pending = 0.0f;
         bool gliding = false;
     };
 
@@ -1004,6 +1006,39 @@ namespace {
     SmoothScroll* g_preparedScroll = nullptr;
     // Where the scroll bar was grabbed, measured from its top.
     float g_scrollGrab = 0.0f;
+
+    struct ScrollThumb {
+        float top = 0.0f;
+        float height = 0.0f;
+    };
+
+    // The thumb's length is the share of the content in view.
+    ScrollThumb ScrollThumbIn(const ImGuiWindow* window, const float trackTop, const float trackHeight, const float viewHeight) {
+        const float scrollMax = window->ScrollMax.y;
+        const float height = std::clamp(trackHeight * viewHeight / (viewHeight + scrollMax), (std::min)(32.0f, trackHeight), trackHeight);
+        return {trackTop + (trackHeight - height) * Clamp01(window->Scroll.y / scrollMax), height};
+    }
+
+    // The scroll bar shows while the content moves and for a moment after, and
+    // under the pointer.
+    float ScrollBarOpacity(ImGuiWindow* window, const bool pointedAt) {
+        struct Movement {
+            float scroll = 0.0f;
+            float scrollMax = 0.0f;
+            double shownUntil = 0.0;
+        };
+        static std::unordered_map<ImGuiID, Movement> movements;
+        const ImGuiID id = window->GetID("##scrollBarOpacity");
+        const float scroll = window->Scroll.y;
+        const float scrollMax = window->ScrollMax.y;
+        Movement& movement = movements.try_emplace(id, Movement{scroll, scrollMax}).first->second;
+        // Content of another length is another page, which nobody scrolled.
+        if (movement.scroll != scroll && movement.scrollMax == scrollMax) movement.shownUntil = ImGui::GetTime() + 0.7;
+        movement.scroll = scroll;
+        movement.scrollMax = scrollMax;
+        const bool shown = pointedAt || ImGui::GetTime() < movement.shownUntil;
+        return OverlayMenuTheme::SmoothAnimation(id, shown ? 1.0f : 0.0f, shown ? 18.0f : 8.0f);
+    }
 } // namespace
 
 namespace UiWidgets {
@@ -2571,15 +2606,12 @@ namespace UiWidgets {
         const ImVec2 size = window->Size;
         const ImRect visible = window->OuterRectClipped;
 
-        // The bar's length is the share of the content in view; it can be
-        // dragged, and a click beside it jumps there.
+        // The bar can be dragged, and a click beside it jumps there.
         const float trackTop = position.y + 8.0f;
         const float trackBottom = position.y + size.y - (std::max)(8.0f, bottomInset);
         const float trackHeight = (std::max)(1.0f, trackBottom - trackTop);
-        const float viewHeight = (std::max)(1.0f, size.y - bottomInset);
-        const float thumbHeight = std::clamp(trackHeight * viewHeight / (viewHeight + scrollMax), (std::min)(32.0f, trackHeight), trackHeight);
+        const auto [thumbTop, thumbHeight] = ScrollThumbIn(window, trackTop, trackHeight, (std::max)(1.0f, size.y - bottomInset));
         const float travel = trackHeight - thumbHeight;
-        const float thumbTop = trackTop + travel * Clamp01(scrollY / scrollMax);
         const float right = position.x + size.x - 5.0f;
 
         const ImGuiID id = window->GetID("##scrollIndicator");
@@ -2639,18 +2671,49 @@ namespace UiWidgets {
             if (solid > 0.0f) draw->AddRectFilled(ImVec2(position.x, bottom - solid), ImVec2(position.x + size.x, bottom), edge, corners != ImDrawFlags_RoundCornersNone ? radius : 0.0f, corners);
         }
 
-        // Always shown while there is more to see; it widens under the
-        // pointer.
+        // It widens under the pointer.
         const float barWidth = OverlayMenuTheme::SmoothAnimation(id, hovered || held ? 8.0f : 5.0f, 18.0f);
-        if (hovered || held) draw->AddRectFilled(ImVec2(right - barWidth, trackTop), ImVec2(right, trackBottom), ImGui::GetColorU32(IM_COL32(255, 255, 255, 255), 0.06f), barWidth * 0.5f);
-        draw->AddRectFilled(ImVec2(right - barWidth, thumbTop), ImVec2(right, thumbTop + thumbHeight), ImGui::GetColorU32(IM_COL32(255, 255, 255, 255), held ? 0.55f : (hovered ? 0.42f : 0.28f)), barWidth * 0.5f);
+        const float opacity = ScrollBarOpacity(window, hovered || held);
+        if (hovered || held) draw->AddRectFilled(ImVec2(right - barWidth, trackTop), ImVec2(right, trackBottom), ImGui::GetColorU32(IM_COL32_WHITE, 0.06f * opacity), barWidth * 0.5f);
+        draw->AddRectFilled(ImVec2(right - barWidth, thumbTop), ImVec2(right, thumbTop + thumbHeight), ImGui::GetColorU32(IM_COL32_WHITE, (held ? 0.55f : (hovered ? 0.42f : 0.28f)) * opacity), barWidth * 0.5f);
         draw->PopClipRect();
         ImGui::EndChild();
         window->DC.CursorMaxPos = contentMax;
         window->DC.IdealMaxPos = idealMax;
     }
 
-    void PrepareSmoothScroll(const char* childId) {
+    void RowScrollAffordance(const float headerHeight, const int firstVertex) {
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        const float scrollMax = window->ScrollMax.y;
+        if (scrollMax <= 1.0f) return;
+
+        const float font = ImGui::GetFontSize();
+        const float top = window->Pos.y + headerHeight;
+        const float bottom = window->Pos.y + window->Size.y;
+        // Each fade grows with the distance left to scroll. A row at the top is
+        // being read, so little of it fades.
+        const float above = (std::min)(window->Scroll.y, font * 2.0f);
+        const float below = (std::min)(scrollMax - window->Scroll.y, font * 4.0f);
+        ImDrawList* draw = window->DrawList;
+        for (int index = firstVertex; index < draw->VtxBuffer.Size; ++index) {
+            ImDrawVert& vertex = draw->VtxBuffer[index];
+            float strength = 1.0f;
+            if (above > 0.0f) strength = (vertex.pos.y - top) / above;
+            if (below > 0.0f) strength = (std::min)(strength, (bottom - vertex.pos.y) / below);
+            if (strength < 1.0f) vertex.col = ScaleAlpha(vertex.col, Clamp01(strength));
+        }
+
+        const float opacity = ScrollBarOpacity(window, false);
+        const float inset = std::round(font * 0.2f);
+        const float trackHeight = (std::max)(1.0f, bottom - top - inset * 2.0f);
+        const auto [thumbTop, thumbHeight] = ScrollThumbIn(window, top + inset, trackHeight, bottom - top);
+        const float right = window->Pos.x + window->Size.x - inset;
+        draw->PushClipRect(window->Pos, ImVec2(window->Pos.x + window->Size.x, bottom), false);
+        draw->AddRectFilled(ImVec2(right - inset, thumbTop), ImVec2(right, thumbTop + thumbHeight), ImGui::GetColorU32(IM_COL32_WHITE, 0.5f * opacity), inset * 0.5f);
+        draw->PopClipRect();
+    }
+
+    void PrepareSmoothScroll(const char* childId, const float rowHeight) {
         SmoothScroll& scroll = g_smoothScrolls[ImGui::GetID(childId)];
         g_preparedScroll = &scroll;
         ImGuiWindow* window = scroll.window;
@@ -2672,7 +2735,19 @@ namespace UiWidgets {
                 scroll.target = window->Scroll.y;
                 scroll.velocity = 0.0f;
             }
-            scroll.target = std::clamp(scroll.target + window->ScrollTarget.y - window->Scroll.y, 0.0f, window->ScrollMax.y);
+            const float moved = window->ScrollTarget.y - window->Scroll.y;
+            if (rowHeight > 0.0f) {
+                // The small steps of a touchpad add up to a row.
+                scroll.pending += moved;
+                const float rows = std::round(scroll.pending / rowHeight);
+                if (rows != 0.0f) {
+                    scroll.pending = 0.0f;
+                    scroll.target = (std::round(scroll.target / rowHeight) + rows) * rowHeight;
+                }
+            } else {
+                scroll.target += moved;
+            }
+            scroll.target = std::clamp(scroll.target, 0.0f, window->ScrollMax.y);
             window->ScrollTarget.y = FLT_MAX;
             scroll.gliding = true;
         }
