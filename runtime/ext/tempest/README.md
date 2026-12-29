@@ -17,9 +17,9 @@ The rest are in `crates/tempest-assets/src/serve.rs`:
 
 - `Server::call_read_bin` answers only the 24 reading methods Wolper calls. Wolper calls nothing else, so the
   linker leaves out the other 150-odd methods and the editing code behind them (about 10 MB per DLL).
-- `particle.system` takes `lods`, how many of each emitter's levels of detail to read. Wolper draws only one,
-  and the others made its answers 3.6 times as large. It also takes `lod`, the first level to read, held to each
-  emitter's last: Wolper reads the level the player's particle detail (`ParticleLODBias`) gives.
+- `particle.system` takes `lods`, how many of each emitter's levels of detail to read: all of them make its answers
+  3.6 times as large, and some callers need only one. It also takes `lod`, the first level to read, held to each
+  emitter's last.
 - The class defaults `particle.system` completes a module with are merged member by member up the class chain. A class
   that stores only part of a distribution, as spheres and cylinders do of their `StartLocation` and every `_Seeded`
   module does, lost its parent's `Op` and `LookupTableChunkSize`: such a table read as one number for all three axes.
