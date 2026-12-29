@@ -116,6 +116,15 @@ namespace {
         window->DrawList->PopClipRect();
     }
 
+    // ImGui hides a new child for a frame to measure it and gives it no
+    // height meanwhile, so what follows would jump, one more frame for each
+    // child inside another. The measured height is known here already.
+    void EndFittedChild() {
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        if ((window->ChildFlags & ImGuiChildFlags_AutoResizeY) && window->HiddenFramesCannotSkipItems > 0) window->Size.y = window->DC.CursorMaxPos.y - window->DC.CursorStartPos.y + window->WindowPadding.y * 2.0f;
+        ImGui::EndChild();
+    }
+
     // ---- Sections and rows ---------------------------------------------
 
     // Lists of the same width in one window share a control column: sliders,
@@ -975,7 +984,7 @@ namespace {
     }
 
     void EndColumnChild() {
-        ImGui::EndChild();
+        EndFittedChild();
         ImGui::PopID();
     }
 
@@ -1296,7 +1305,7 @@ namespace UiWidgets {
         }
         ImGui::PopStyleVar();
         DrawRim();
-        ImGui::EndChild();
+        EndFittedChild();
         ImGui::PopStyleColor();
         ImGui::PopID();
 
@@ -1528,7 +1537,7 @@ namespace UiWidgets {
 
     void EndCard() {
         DrawRim();
-        ImGui::EndChild();
+        EndFittedChild();
         ImGui::PopStyleColor();
         ImGui::PopStyleVar(3);
     }
