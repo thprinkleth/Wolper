@@ -95,6 +95,9 @@ namespace UiWidgets {
     const char* FormatTooltipNote(char* buffer, std::size_t size, const char* text, Tone tone, const char* note);
     void BeginTooltip();
     void EndTooltip();
+    // Closes the pop-up opened last, a sheet excepted: those close themselves.
+    // Returns whether there was one.
+    bool ClosePopup();
 
     // A status: a tone dot, the text, and an optional muted detail. Inside a
     // section it is a row. Set `pulse` only while work is in progress.

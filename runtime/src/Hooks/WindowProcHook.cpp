@@ -194,6 +194,16 @@ namespace {
         return true;
     }
 
+    // Escape pressed in the menu stays the menu's until it is let go, so the
+    // game does not open its own menu behind it.
+    bool ConsumeMenuEscape(const UINT message, const WPARAM wParam, const LPARAM lParam) {
+        static bool pressedInMenu = false;
+        if (wParam != VK_ESCAPE || (!IsKeyMessage(message) && message != WM_CHAR)) return false;
+        const bool firstKeyDown = IsKeyDown(message) && (lParam & (1LL << 30)) == 0;
+        if (firstKeyDown) pressedInMenu = overlayState.menuOpen.load(std::memory_order_acquire);
+        return pressedInMenu;
+    }
+
     // Outside overlay text fields, Ctrl+V types the clipboard text as
     // character messages.
     bool PasteClipboardAsCharacters(const HWND window, const UINT message, const WPARAM wParam) {
@@ -307,6 +317,7 @@ LRESULT __stdcall HookRuntime::WndProc(HWND hWnd, UINT message, WPARAM wParam, L
 
     const bool overlayCapturesMouse = productCapturesInput || overlayState.menuOpen.load(std::memory_order_acquire);
     if (overlayActive && overlayCapturesMouse && IsMouseMessage(message)) return 0;
+    if (overlayActive && ConsumeMenuEscape(message, wParam, lParam)) return 0;
 
     return ForwardToNextProcedure(hWnd, message, wParam, lParam);
 }

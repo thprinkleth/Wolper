@@ -395,6 +395,14 @@ namespace {
         ImGui::PopStyleColor();
     }
 
+    // Escape, or B on a gamepad. A text field owns Escape while it is typed in, and so does a page that has
+    // something of its own to leave.
+    bool BackPressed() {
+        if (overlayState.menuRebinding.load(std::memory_order_acquire) || ImGui::GetActiveID() != 0) return false;
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner)) return true;
+        return overlayKeybinds.menuToggle != static_cast<int>(InputBinding::GamepadButton::B) && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+    }
+
     void RenderMenu() {
         static int appliedAccent = -1;
         if (appliedAccent != overlayState.uiAccent) {
@@ -417,10 +425,7 @@ namespace {
         }
         // Picked once the menu shows, when every module's pages are known.
         if (section == kNoSection) section = FirstSection();
-        const bool rebinding = overlayState.menuRebinding.load(std::memory_order_acquire);
-        if (!rebinding && overlayKeybinds.menuToggle != static_cast<int>(InputBinding::GamepadButton::B) && ImGui::GetActiveID() == 0 && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
-            open = false;
-        }
+        if (open && BackPressed() && !UiWidgets::ClosePopup()) open = false;
 
         // The minimum never exceeds the screen at high interface scales.
         const ImVec2 displaySize = ImGui::GetIO().DisplaySize;

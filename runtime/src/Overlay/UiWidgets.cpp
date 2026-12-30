@@ -1448,6 +1448,14 @@ namespace UiWidgets {
         ImGui::PopStyleVar(3);
     }
 
+    bool ClosePopup() {
+        const ImVector<ImGuiPopupData>& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+        if (popups.empty()) return false;
+        const ImGuiWindow* window = popups.back().Window;
+        if (window && !(window->Flags & ImGuiWindowFlags_Modal)) ImGui::ClosePopupToLevel(popups.Size - 1, true);
+        return true;
+    }
+
     namespace {
         constexpr char kTooltipNoteSeparator = '\x1F';
 

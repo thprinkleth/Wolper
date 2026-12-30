@@ -226,6 +226,12 @@ controls.
   let go a menu that sticks out past the screen slides back onto it. One
   that is too large for the screen shrinks to fit, and grows back once there
   is room.
+- Escape, or B on a gamepad, closes what was opened last: a text field lets
+  go of the keyboard, then a pop-up closes, then the menu. A page that has
+  something of its own to leave, such as a full-screen view, claims the key
+  every frame with `ImGui::SetKeyOwner(ImGuiKey_Escape, id)`. An editor shown
+  while the menu is closed, such as a panel being moved, ends on Escape as on
+  Done, and its product keeps the key from the game in `handleWndProc`.
 - Never animate a size or position that pushes other content; reveals fade.
   A list row that opens in place onto its details is the one exception: it
   grows on an ease that leaves at once and lands softly without overshoot,
