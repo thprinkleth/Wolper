@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -25,6 +26,23 @@ namespace LobbyUpdates {
         }
     };
 
+    // A champion locked in, with what will be worn in the match.
+    struct Pick {
+        int champion = 0;
+        int skin = 0;
+        int weaponSkin = 0;
+        int mountSkin = 0;
+
+        bool operator==(const Pick&) const = default;
+    };
+
+    struct Draft {
+        // MAP_GAME_ID, which MapNames::Package knows the package of.
+        int map = 0;
+        // By player. The server names nobody's pick to the other team before the draft itself shows it.
+        std::map<int, Pick> locked;
+    };
+
     // Hooks the match client's lobby messages once. Call from the game thread.
     void EnsureInstalled();
 
@@ -36,4 +54,7 @@ namespace LobbyUpdates {
 
     // The current lobby's match id, 0 before the first lobby with members.
     std::uint64_t LobbyId();
+
+    // The current lobby's champion select, or nullopt while it waits for everyone to accept. Kept once it is over.
+    std::optional<Draft> CurrentDraft();
 } // namespace LobbyUpdates
