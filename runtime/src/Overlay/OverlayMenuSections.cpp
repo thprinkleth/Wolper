@@ -3,11 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "ext/imgui/imgui.h"
 #include "ext/imgui/imgui_internal.h"
-#include "src/Input/InputBinding.h"
+#include "src/Overlay/KeyMap.h"
+#include "src/Overlay/MenuSearch.h"
 #include "src/Overlay/MenuSection.h"
 #include "src/Overlay/OverlayMenuTheme.h"
 #include "src/Overlay/UiColor.h"
@@ -36,6 +39,13 @@ namespace OverlayMenuSections {
             IM_COL32(126, 126, 134, 255), IM_COL32(232, 72, 64, 255), IM_COL32(88, 86, 214, 255),  IM_COL32(48, 160, 190, 255), IM_COL32(10, 122, 240, 255), IM_COL32(46, 170, 82, 255), IM_COL32(236, 132, 20, 255), IM_COL32(232, 56, 98, 255),
             IM_COL32(32, 150, 176, 255),  IM_COL32(94, 92, 220, 255), IM_COL32(170, 120, 70, 255), IM_COL32(164, 76, 206, 255), IM_COL32(60, 140, 120, 255), IM_COL32(0, 160, 150, 255), IM_COL32(200, 90, 150, 255), IM_COL32(196, 136, 36, 255),
         };
+        // A product without a page has no icon in the dock and takes a colour no page has.
+        ImU32 TileColor(const int id) {
+            constexpr int kWithoutPage = 14;
+            return kTileColors[static_cast<unsigned>(id < 0 ? kWithoutPage : id) % IM_ARRAYSIZE(kTileColors)];
+        }
+
+        constexpr ImU32 kMenuKeysTile = kTileColors[3];
         constexpr ImU32 kKeybindsTile = IM_COL32(110, 110, 118, 255);
         constexpr ImU32 kAppearanceTile = IM_COL32(52, 120, 246, 255);
 
@@ -113,7 +123,7 @@ namespace OverlayMenuSections {
             int count = 0;
             for (const ProductExtension::Tab& tab : tabs) {
                 if (count >= kDockCapacity - kSharedPages) break;
-                items[count++] = {tab.id, tab.glyph, tab.label, tab.drawGlyph, kTileColors[static_cast<unsigned>(tab.id) % IM_ARRAYSIZE(kTileColors)]};
+                items[count++] = {tab.id, tab.glyph, tab.label, tab.drawGlyph, TileColor(tab.id)};
             }
             *productCount = count;
             items[count++] = {MenuSection::Keybinds, MenuSection::Keybinds, "Keybinds", nullptr, kKeybindsTile};
@@ -421,15 +431,139 @@ namespace OverlayMenuSections {
         return selectedSection;
     }
 
-    void RenderKeybindsSection() {
-        UiWidgets::PageHeader("Keybinds", "Click a key, then press a new one.");
-        UiWidgets::BeginSection("Menu");
-        UiWidgets::KeybindRow("Open and close the menu", "menuToggle", overlayKeybinds.menuToggle, nullptr, UiWidgets::HotkeyKind::MenuToggle);
-        UiWidgets::EndSection();
+    namespace {
+        void MenuKeys() {
+            // As much room as a section with a title leaves above itself.
+            ImGui::Dummy(ImVec2(0.0f, std::round(ImGui::GetFontSize() * 0.4f)));
+            UiWidgets::BeginSection(nullptr);
+            UiWidgets::KeybindRow("Open and close the menu", "menuToggle", overlayKeybinds.menuToggle, nullptr, UiWidgets::HotkeyKind::MenuToggle);
+            UiWidgets::KeybindRow("Find a setting", "menuSearch", overlayKeybinds.menuSearch, "Opens the search in the menu's top right corner.", UiWidgets::HotkeyKind::Menu);
+            UiWidgets::EndSection();
+        }
 
-        bool extensionRebinding = false;
-        ProductExtension::RenderKeybinds(ImGui::GetCurrentContext(), overlayState.uiAccent, &extensionRebinding);
-        g_productExtensionRebinding = extensionRebinding;
+        // The products with keys, in the dock's order.
+        std::vector<ProductExtension::KeyList> OrderedKeyLists() {
+            std::vector<ProductExtension::KeyList> lists = ProductExtension::KeyLists();
+            const std::vector<int>& order = overlayState.dockOrder;
+            const auto place = [&](const ProductExtension::KeyList& list) { return std::pair(list.product.id < 0, std::pair(std::find(order.begin(), order.end(), list.product.id) - order.begin(), list.product.id)); };
+            std::sort(lists.begin(), lists.end(), [&](const auto& left, const auto& right) { return place(left) < place(right); });
+            return lists;
+        }
+
+        // The menu's own keys and every product's as the keyboard and the lists beside it show them.
+        std::vector<DockItem> g_keyItems;
+        // The name of the one whose keys show alone, or empty for all.
+        std::string g_keysOf;
+
+        void DrawKeyIcon(ImDrawList* draw, const int list, const ImVec2 minimum, const float size) {
+            DrawTile(draw, g_keyItems[static_cast<std::size_t>(list)], ImVec2(minimum.x + size * 0.5f, minimum.y + size * 0.5f), size, ImGui::GetStyle().Alpha);
+        }
+
+        void KeyListTitle(const int list) {
+            const float icon = std::round(ImGui::GetFontSize() * 1.5f);
+            const ImVec2 position = ImGui::GetCursorScreenPos();
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            DrawKeyIcon(draw, list, position, icon);
+            draw->AddText(StrongFont(), ImGui::GetFontSize(), ImVec2(position.x + icon + std::round(icon * 0.4f), std::floor(position.y + (icon - ImGui::GetFontSize()) * 0.5f)), ImGui::GetColorU32(Palette::Text), g_keyItems[static_cast<std::size_t>(list)].name);
+            // The first section leaves room above itself.
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2());
+            ImGui::Dummy(ImVec2(icon, icon));
+            ImGui::PopStyleVar();
+        }
+
+        void RenderKeyList(const int list, const std::vector<ProductExtension::KeyList>& products) {
+            if (list == 0) {
+                MenuKeys();
+            } else if (ProductExtension::RenderKeyList(products[static_cast<std::size_t>(list - 1)], ImGui::GetCurrentContext(), overlayState.uiAccent)) {
+                g_productExtensionRebinding = true;
+            }
+        }
+
+        // Every list under its name, or the selected one alone.
+        void RenderKeyLists(const std::vector<ProductExtension::KeyList>& products, const int selected) {
+            const int count = static_cast<int>(g_keyItems.size());
+            KeyMap::BeginRows();
+            for (int list = 0; list < count; ++list) {
+                if (selected >= 0 && list != selected) continue;
+                if (selected < 0) {
+                    if (list > 0) ImGui::Dummy(ImVec2(0.0f, std::round(ImGui::GetFontSize() * 0.6f)));
+                    KeyListTitle(list);
+                }
+                KeyMap::SetList(list);
+                RenderKeyList(list, products);
+            }
+            if (selected >= 0) {
+                // The keyboard marks a key that two products use, so it also has to know the lists that don't show.
+                ImGui::BeginChild("##hiddenKeyLists", ImVec2(1.0f, 1.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoInputs);
+                for (int list = 0; list < count; ++list) {
+                    if (list == selected) continue;
+                    KeyMap::SetList(list);
+                    RenderKeyList(list, products);
+                }
+                ImGui::EndChild();
+            }
+            KeyMap::EndRows();
+        }
+    } // namespace
+
+    void RenderKeybindsSection() {
+        UiWidgets::PageHeader("Keybinds", "Hold or click Ctrl, Alt or Shift to see their combinations.");
+        const std::vector<ProductExtension::KeyList> products = OrderedKeyLists();
+        if (UiWidgets::ReadingForSearch()) {
+            for (int list = 0; list <= static_cast<int>(products.size()); ++list)
+                RenderKeyList(list, products);
+            return;
+        }
+
+        g_keyItems.assign(1, {MenuSection::Keybinds, MenuSection::Keybinds, "Menu", nullptr, kMenuKeysTile});
+        for (const auto& [product, render] : products)
+            g_keyItems.push_back({product.id, product.glyph, product.label, product.drawGlyph, TileColor(product.id)});
+        std::vector<KeyMap::List> lists;
+        for (const DockItem& item : g_keyItems)
+            lists.push_back({item.name, item.tile, DrawKeyIcon});
+
+        // A row chosen in the search can be in any list.
+        if (MenuSearch::BringsUpRow(MenuSection::Keybinds)) g_keysOf.clear();
+        const auto shown = std::find_if(g_keyItems.begin(), g_keyItems.end(), [](const DockItem& item) { return g_keysOf == item.name; });
+        int selected = shown == g_keyItems.end() ? -1 : static_cast<int>(shown - g_keyItems.begin());
+        const auto drawKeyboard = [&](const bool tall) {
+            KeyMap::Draw(lists.data(), static_cast<int>(lists.size()), &selected, tall);
+            g_keysOf = selected < 0 ? "" : lists[static_cast<std::size_t>(selected)].name;
+        };
+
+        const float fontSize = ImGui::GetFontSize();
+        const float gap = std::round(fontSize * 1.8f);
+        const float available = ImGui::GetContentRegionAvail().x;
+        const float widestKeyboard = available - gap - std::round(fontSize * 27.2f);
+        // As large as it can be without reaching under the dock.
+        const float tallKeyboard = KeyMap::TallWidth(UiWidgets::PageRoom());
+        const bool tall = tallKeyboard >= fontSize * 36.0f;
+        if (widestKeyboard < fontSize * (tall ? 36.0f : 44.0f)) {
+            drawKeyboard(false);
+            ImGui::Dummy(ImVec2(0.0f, std::round(fontSize * 0.6f)));
+            RenderKeyLists(products, selected);
+            return;
+        }
+
+        const float keyboardWidth = tall ? (std::min)(tallKeyboard, widestKeyboard) : widestKeyboard;
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        float listBottom = 0.0f;
+        {
+            const UiWidgets::Region region(ImVec2(origin.x + keyboardWidth + gap, origin.y), available - keyboardWidth - gap);
+            RenderKeyLists(products, selected);
+            listBottom = region.Bottom();
+        }
+        // The keyboard stays in view while the lists scroll beside it.
+        static float keyboardHeight = 0.0f;
+        const float pinned = ImGui::GetWindowPos().y + std::round(fontSize * 0.8f);
+        const float top = (std::max)(origin.y, (std::min)(pinned, listBottom - keyboardHeight));
+        {
+            const UiWidgets::Region region(ImVec2(origin.x, top), keyboardWidth);
+            drawKeyboard(tall);
+            keyboardHeight = region.Bottom() - top;
+        }
+        ImGui::SetCursorScreenPos(origin);
+        ImGui::Dummy(ImVec2(available, (std::max)(listBottom, top + keyboardHeight) - origin.y));
     }
 
     void AccentSwatches() {
@@ -626,8 +760,8 @@ namespace OverlayMenuSections {
 
     void RenderSection(const int section) {
         bool widePage = false;
-        const bool rendered = ProductExtension::RenderTab(section, ImGui::GetCurrentContext(), overlayState.uiAccent, &widePage);
-        if (widePage)
+        const bool rendered = ProductExtension::RenderTab(section, ImGui::GetCurrentContext(), overlayState.uiAccent, &widePage, &g_productExtensionRebinding);
+        if (widePage || section == MenuSection::Keybinds)
             g_widePages.insert(section);
         else
             g_widePages.erase(section);
@@ -649,7 +783,7 @@ namespace OverlayMenuSections {
             const bool rebinding = g_productExtensionRebinding;
             g_productExtensionRebinding = false;
             bool widePage = false;
-            const bool rendered = ProductExtension::RenderTab(section, ImGui::GetCurrentContext(), overlayState.uiAccent, &widePage);
+            const bool rendered = ProductExtension::RenderTab(section, ImGui::GetCurrentContext(), overlayState.uiAccent, &widePage, &g_productExtensionRebinding);
             if (!rendered && section == MenuSection::Keybinds) RenderKeybindsSection();
             if (!rendered && section == MenuSection::Appearance) RenderAppearanceSection();
             const bool waiting = g_productExtensionRebinding;

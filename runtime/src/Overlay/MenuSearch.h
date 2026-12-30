@@ -77,6 +77,8 @@ namespace MenuSearch {
     void BeginFrame();
     // The page about to be drawn in the menu.
     void SetPage(int page);
+    // Whether a result chosen just now is on that page, which has to show its row.
+    bool BringsUpRow(int page);
     // The toolbar's round search button with its top left corner at
     // `position`, and the search itself while it is open. Returns the page a
     // chosen result is on, or `noPage`.

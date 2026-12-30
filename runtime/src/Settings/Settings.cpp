@@ -198,6 +198,7 @@ namespace {
         if (!InputBinding::IsValidMenuCode(overlayKeybinds.menuToggle)) {
             overlayKeybinds.menuToggle = BuildConfig::DefaultMenuKey;
         }
+        if (!InputBinding::IsValidCode(overlayKeybinds.menuSearch)) overlayKeybinds.menuSearch = BuildConfig::DefaultSearchKey;
     }
 
     std::vector<Settings::ProductProvider> ProductProviders() {
@@ -223,6 +224,7 @@ namespace {
         }
         if (root.contains("keybinds") && root.at("keybinds").is_object()) {
             applied |= ReadValue(root.at("keybinds"), "menuToggle", overlayKeybinds.menuToggle);
+            applied |= ReadValue(root.at("keybinds"), "menuSearch", overlayKeybinds.menuSearch);
         }
         return applied;
     }
@@ -428,7 +430,7 @@ namespace {
             {"firstLoadNoticeShown", overlayState.firstLoadNoticeShown},
             {"dockOrder", overlayState.dockOrder},
         };
-        root["keybinds"] = {{"menuToggle", overlayKeybinds.menuToggle}};
+        root["keybinds"] = {{"menuToggle", overlayKeybinds.menuToggle}, {"menuSearch", overlayKeybinds.menuSearch}};
         return root;
     }
 
@@ -632,6 +634,7 @@ void InitializeSettings(const bool ownsOverlayRuntime) {
     overlayState.dockOrder.clear();
 
     overlayKeybinds.menuToggle = BuildConfig::DefaultMenuKey;
+    overlayKeybinds.menuSearch = BuildConfig::DefaultSearchKey;
     for (const Settings::ProductProvider& provider : ProductProviders()) {
         if (provider.reset) provider.reset();
     }

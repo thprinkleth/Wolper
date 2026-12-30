@@ -7,6 +7,8 @@
 
 struct OverlayKeybindState {
     int menuToggle = BuildConfig::DefaultMenuKey;
+    // Opens the menu's search.
+    int menuSearch = BuildConfig::DefaultSearchKey;
 };
 
 struct OverlayState {

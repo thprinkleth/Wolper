@@ -137,8 +137,15 @@ namespace ProductExtension {
     bool HandleWndProc(UINT message, WPARAM wParam, LPARAM lParam);
 
     std::vector<Tab> Tabs();
-    bool RenderTab(int tabId, ImGuiContext* context, int accent, bool* widePage);
-    bool RenderKeybinds(ImGuiContext* context, int accent, bool* rebinding);
+    bool RenderTab(int tabId, ImGuiContext* context, int accent, bool* widePage, bool* rebinding);
+    // A product with rows for the Keybinds page. One without a page of its own has a negative tab id.
+    struct KeyList {
+        Tab product;
+        decltype(ProductExtensionApi::renderKeybinds) render;
+    };
+    std::vector<KeyList> KeyLists();
+    // Returns whether one of its keys waits for a new one.
+    bool RenderKeyList(const KeyList& list, ImGuiContext* context, int accent);
     bool ShouldRenderOverlays();
     bool ShouldCaptureInput();
     void RenderOverlays(int activeSection);

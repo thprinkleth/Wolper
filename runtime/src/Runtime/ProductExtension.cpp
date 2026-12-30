@@ -382,9 +382,10 @@ namespace ProductExtension {
         return tabs;
     }
 
-    bool RenderTab(int tabId, ImGuiContext* context, int accent, bool* widePage) {
+    bool RenderTab(int tabId, ImGuiContext* context, int accent, bool* widePage, bool* rebinding) {
         bool rendered = false;
         *widePage = false;
+        *rebinding = false;
         ForEachReady([&](const ProductExtensionApi& api) {
             if (api.tabId != tabId || rendered || !api.renderTab) return;
             ImGuiMemAllocFunc alloc = nullptr;
@@ -394,6 +395,7 @@ namespace ProductExtension {
             const std::uint32_t result = api.renderTab(context, accent, alloc, free, userData);
             rendered = (result & Rendered) != 0;
             *widePage = (result & WidePage) != 0;
+            *rebinding = (result & Rebinding) != 0;
             if ((result & CloseMenu) != 0) {
                 overlayState.menuOpen.store(false, std::memory_order_release);
             }
@@ -401,20 +403,20 @@ namespace ProductExtension {
         return rendered;
     }
 
-    bool RenderKeybinds(ImGuiContext* context, int accent, bool* rebinding) {
-        if (rebinding) *rebinding = false;
-        bool rendered = false;
+    std::vector<KeyList> KeyLists() {
+        std::vector<KeyList> lists;
         ForEachReady([&](const ProductExtensionApi& api) {
-            if (!api.renderKeybinds) return;
-            ImGuiMemAllocFunc alloc = nullptr;
-            ImGuiMemFreeFunc free = nullptr;
-            void* userData = nullptr;
-            ImGui::GetAllocatorFunctions(&alloc, &free, &userData);
-            const std::uint32_t result = api.renderKeybinds(context, accent, alloc, free, userData);
-            rendered = rendered || (result & Rendered) != 0;
-            if (rebinding) *rebinding = *rebinding || (result & Rebinding) != 0;
+            if (api.renderKeybinds && api.tabLabel && *api.tabLabel) lists.push_back({{api.tabId, api.railGlyph, api.tabLabel, api.drawRailGlyph}, api.renderKeybinds});
         });
-        return rendered;
+        return lists;
+    }
+
+    bool RenderKeyList(const KeyList& list, ImGuiContext* context, int accent) {
+        ImGuiMemAllocFunc alloc = nullptr;
+        ImGuiMemFreeFunc free = nullptr;
+        void* userData = nullptr;
+        ImGui::GetAllocatorFunctions(&alloc, &free, &userData);
+        return (list.render(context, accent, alloc, free, userData) & Rebinding) != 0;
     }
 
     bool ShouldRenderOverlays() {

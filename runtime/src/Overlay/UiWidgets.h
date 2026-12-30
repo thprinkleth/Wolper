@@ -36,9 +36,16 @@ namespace UiWidgets {
         Redo,
     };
 
+    // Where a key works, so that two actions on one key are only told apart where both would answer to it.
     enum class HotkeyKind {
+        // In a match, with the menu closed.
         Feature,
+        // Everywhere: it opens and closes the menu.
         MenuToggle,
+        // On every page of the menu.
+        Menu,
+        // Only where the product shows something of its own, such as its page or an editor.
+        Page,
     };
 
     ImU32 ToneColor(Tone tone);
@@ -165,7 +172,7 @@ namespace UiWidgets {
     // wide as a Button with it.
     bool HoldButton(const char* strId, Icon icon, float seconds, const char* tooltip = nullptr);
     bool HoldButton(const char* label, float seconds, const char* tooltip = nullptr);
-    // A keycap that shows the bound key; click it, then press a key.
+    // A keycap that shows the bound key; click it, then press a key or a combination.
     bool HotkeyButton(const char* strId, int& value, float width = kHotkeyButtonWidth, HotkeyKind kind = HotkeyKind::Feature);
     bool IsHotkeyRebinding();
 
@@ -217,6 +224,12 @@ namespace UiWidgets {
     bool SegmentedRow(const char* strId, const char* label, const char* const* labels, int count, int* selected, const char* help = nullptr);
     bool SegmentedRow(const char* strId, const char* label, const Segment* segments, int count, int* selected, const char* help = nullptr);
     bool KeybindRow(const char* label, const char* strId, int& value, const char* help = nullptr, HotkeyKind kind = HotkeyKind::Feature);
+    // A few alike actions with their keys side by side, such as the players of a team. Pointing at a key says what it does.
+    struct KeySlot {
+        const char* action = nullptr;
+        int* value = nullptr;
+    };
+    bool KeybindsRow(const char* label, const char* strId, const KeySlot* slots, int count, HotkeyKind kind = HotkeyKind::Feature);
     bool ColorRow(const char* strId, const char* label, float* color, bool alpha, const char* help = nullptr);
     // Read-only row: a label and a muted value.
     void ValueRow(const char* label, const char* value, const char* help = nullptr, ImU32 valueColor = 0);

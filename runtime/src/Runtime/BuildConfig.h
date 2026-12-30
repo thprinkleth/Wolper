@@ -14,5 +14,7 @@ namespace BuildConfig {
     extern const std::uint32_t ProductFlag;
     // This product's menu tab, or -1 when it has none.
     extern const int ProductTab;
-    inline constexpr int DefaultMenuKey = 0xA4; // Left Alt
+    // Written as InputBinding stores them.
+    inline constexpr int DefaultMenuKey = 0xA4;           // Left Alt
+    inline constexpr int DefaultSearchKey = 0x1000 | 'F'; // Ctrl+F
 } // namespace BuildConfig

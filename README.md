@@ -34,9 +34,10 @@ generator scripts live in the same repository. Every folder under
 and package scripts discover products from those folders. `tools` holds the
 generator scripts for shared data, such as the card and item catalogue.
 
-Every menu key can be changed from that product's **Keybinds** page. Binds accept
-keyboard keys, mouse buttons, and named XInput controller buttons, including the
-D-pad, bumpers, stick clicks, and triggers.
+The **Keybinds** page shows every key of every product on a drawn keyboard and
+changes them. Binds accept keyboard keys and mouse buttons, alone or with Ctrl,
+Alt, and Shift, and named XInput controller buttons, including the D-pad,
+bumpers, stick clicks, and triggers.
 
 The shared menu supports controller navigation: use the D-pad or left stick to
 move, A to select or edit, and B to cancel or close the menu. Sliders and the

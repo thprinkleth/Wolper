@@ -10,11 +10,13 @@
 #include <vector>
 
 #include "ext/imgui/imgui_internal.h"
+#include "src/Input/InputBinding.h"
 #include "src/Overlay/OverlayMenuSections.h"
 #include "src/Overlay/OverlayMenuTheme.h"
 #include "src/Overlay/UiColor.h"
 #include "src/Overlay/UiFeedback.h"
 #include "src/Overlay/UiWidgets.h"
+#include "src/State/OverlayState.h"
 
 namespace {
     using namespace OverlayMenuTheme;
@@ -269,7 +271,7 @@ namespace {
         const bool active = ImGui::IsItemActive();
         if (ImGui::IsItemActivated()) UiFeedback::Play(UiFeedback::Sound::Click);
         if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) UiWidgets::Tooltip("Find a setting on any page (Ctrl+F)");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) UiWidgets::Tooltip(InputBinding::WithKey("Find a setting on any page", overlayKeybinds.menuSearch).c_str());
         const ImVec2 center(position.x + size * 0.5f, position.y + size * 0.5f);
         const float radius = size * 0.5f * InteractionScale(id, active);
         draw->AddCircleFilled(center, radius, ScaleAlpha(active ? Palette::Raised : (hovered ? Palette::FillHover : Palette::Fill), alpha), 32);
@@ -523,9 +525,15 @@ namespace MenuSearch {
         g_link.page = page;
     }
 
+    bool BringsUpRow(const int page) {
+        return g_link.wantedRow != 0 && g_link.wantedPage == page;
+    }
+
     int Render(ImDrawList* drawList, const ImVec2& position, const float buttonSize, const ImVec2& anchor, const float alpha, const int noPage) {
         constexpr const char* kPopup = "##menuSearch";
-        const bool shortcut = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F);
+        static InputBinding::Press openKey;
+        const bool keyPressed = openKey.Pressed(overlayKeybinds.menuSearch) && !overlayState.menuRebinding.load(std::memory_order_acquire);
+        const bool shortcut = keyPressed && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput;
         if (ToolbarButton(drawList, position, buttonSize, alpha) || shortcut) {
             g_query[0] = '\0';
             g_chosen = 0;

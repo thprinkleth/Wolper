@@ -115,7 +115,36 @@ controls.
   actions on what it describes, such as Sign out, line up under it.
 - Recording a key opens a sheet in the middle of the screen over a dimmed
   backdrop. It names the action, shows the key being replaced, and offers
-  Cancel and, for feature keys, Remove key; Escape cancels.
+  Cancel and, for feature keys, Remove key; Escape cancels. A key pressed with
+  Ctrl, Alt or Shift held becomes a combination, and one of those let go alone
+  is the key itself. An action on F still works while Shift is held, unless
+  another action uses Shift+F. What Windows keeps for itself, such as Alt+Tab,
+  can't be recorded.
+- Keybinds draws the player's keyboard and mouse with every key any product
+  uses, in the layout Windows has for the game, with F13 to F24 as a thin row
+  over the F keys. A key has the colour of the product that uses it, and one that
+  several use is a stack with a key in each of their colours. Pointing at it
+  lists each action with its product's icon. A "!" marks two actions that get in
+  each other's way. A key that only does something with Ctrl, Alt or Shift is
+  faint; holding or clicking one of those shows its combinations. Pointing at a
+  key or a row lights what belongs together, and a click goes to the rows. A
+  click on a product shows its keys and its rows alone until another is chosen.
+  The lists stand beside the keyboard, which stays in view while they scroll,
+  and under it only where the menu is too narrow. Beside the lists the number
+  pad and the mouse go under the keyboard, so its keys can be larger, unless the
+  menu is too low for that.
+- Every shortcut of a product is a `KeybindRow` in `renderKeybinds`, so the
+  player can change it; a page never tests for a fixed key. What everyone
+  expects is not listed and stays as it is: the mouse and its wheel, Escape,
+  Enter, the arrows in a list, Ctrl+V in a text field. The label is the action
+  in plain words, with help where a newcomer could not guess it. The
+  `HotkeyKind` says where the key works: `Page` for one that only works on a
+  page or in an editor. Section titles name that place ("Replay camera"),
+  since the search and the keyboard show them without the product. Tooltips and
+  hints that name a key take it from the binding, with `InputBinding::WithKey`.
+- Bindings are read with `InputBinding::IsDown`, or `InputBinding::Press` for
+  the moment one is pressed. An array of them has `InputBinding::BindingCount`
+  places, looked up with `InputBinding::Index`.
 - A product can ask how a new player wants it set up the first time its page
   shows, with `SetupSheet` after the page is drawn: a few rows of
   `ChoiceCard`s over the menu, blurred behind it, that apply as they are

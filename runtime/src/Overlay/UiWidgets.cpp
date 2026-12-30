@@ -12,6 +12,7 @@
 #include "ext/imgui/imgui.h"
 #include "ext/imgui/imgui_internal.h"
 #include "src/Input/InputBinding.h"
+#include "src/Overlay/KeyMap.h"
 #include "src/Overlay/MenuSearch.h"
 #include "src/Overlay/OverlayMenuTheme.h"
 #include "src/Overlay/UiColor.h"
@@ -419,6 +420,32 @@ namespace {
         return key == MenuSearch::KeyToggle || (key == MenuSearch::KeyBack && on) || (key == MenuSearch::KeyForward && !on);
     }
 
+    ImRect RowBounds() {
+        return ImRect(g_row.origin, ImVec2(g_row.origin.x + g_row.width, g_row.origin.y + g_row.height));
+    }
+
+    // Fills the row laid out last, inset so it never touches the list's
+    // rounded corners.
+    void FillRow(const ImU32 color) {
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        const ImRect bounds = RowBounds();
+        const bool inSection = CurrentSection() != nullptr;
+        const float left = inSection ? window->Pos.x + 5.0f : bounds.Min.x - 6.0f;
+        const float right = inSection ? window->Pos.x + window->Size.x - 5.0f : bounds.Max.x + 6.0f;
+        window->DrawList->AddRectFilled(ImVec2(left, bounds.Min.y + 3.0f), ImVec2(right, bounds.Max.y - 3.0f), color, Metrics::ControlRounding);
+    }
+
+    ImU32 LitRowColor() {
+        return Col(Lerp(Palette::BoxBg, AccentRaw(), 0.3f));
+    }
+
+    void BringRowIntoView() {
+        ImGuiWindow* scrolling = ImGui::GetCurrentWindow();
+        while ((scrolling->Flags & ImGuiWindowFlags_ChildWindow) && scrolling->ParentWindow && ((scrolling->Flags & ImGuiWindowFlags_NoScrollWithMouse) || scrolling->ScrollMax.y <= 0.0f))
+            scrolling = scrolling->ParentWindow;
+        ImGui::ScrollToRectEx(scrolling, RowBounds(), ImGuiScrollFlags_KeepVisibleCenterY);
+    }
+
     // Reports the row while its page is read, or where its control is while
     // a result shows it. Brings the row into view and lights it for a moment
     // while it is the result that was chosen.
@@ -446,21 +473,36 @@ namespace {
 
         const double since = ImGui::GetTime() - link->wantedAt;
         if (since > LitSeconds) return;
-        ImGuiWindow* window = ImGui::GetCurrentWindow();
-        const ImRect bounds(g_row.origin, ImVec2(g_row.origin.x + g_row.width, g_row.origin.y + g_row.height));
         // A page that just opened takes a few frames to reach its height, so
         // the row is asked for until it has.
-        if (since < ScrollSeconds) {
-            ImGuiWindow* scrolling = window;
-            while ((scrolling->Flags & ImGuiWindowFlags_ChildWindow) && scrolling->ParentWindow && ((scrolling->Flags & ImGuiWindowFlags_NoScrollWithMouse) || scrolling->ScrollMax.y <= 0.0f))
-                scrolling = scrolling->ParentWindow;
-            ImGui::ScrollToRectEx(scrolling, bounds, ImGuiScrollFlags_KeepVisibleCenterY);
+        if (since < ScrollSeconds) BringRowIntoView();
+        FillRow(ScaleAlpha(LitRowColor(), Clamp01(static_cast<float>((LitSeconds - since) / 0.6))));
+    }
+
+    // Set while the Keybinds page draws its rows.
+    KeyMap::Link* KeyMapLink() {
+        auto* map = static_cast<KeyMap::Link*>(GImGui->CurrentWindow->RootWindow->StateStorage.GetVoidPtr(KeyMap::LinkKey()));
+        return map && map->structSize == sizeof(KeyMap::Link) ? map : nullptr;
+    }
+
+    // Puts the keys of the row laid out last on the drawn keyboard, and lights the row while the keyboard points at one
+    // of them. Returns the first key's place in the map, or -1 without one.
+    int MapRow(const UiWidgets::KeySlot* slots, const int count, const char* help, const UiWidgets::HotkeyKind kind) {
+        KeyMap::Link* map = KeyMapLink();
+        if (!map || map->rows >= KeyMap::Link::kRows || map->count + count > KeyMap::Link::kUses) return -1;
+        const int row = map->rows++;
+        const int first = map->count;
+        for (int index = 0; index < count; ++index) {
+            KeyMap::Use& use = map->uses[map->count++];
+            use = {*slots[index].value, map->list, row, kind, {}, {}, {}};
+            std::snprintf(use.action, sizeof(use.action), "%s", slots[index].action);
+            std::snprintf(use.place, sizeof(use.place), "%s", g_sectionTitle ? g_sectionTitle : "");
+            std::snprintf(use.help, sizeof(use.help), "%s", help ? help : "");
         }
-        const float lit = Clamp01(static_cast<float>((LitSeconds - since) / 0.6));
-        const bool inSection = CurrentSection() != nullptr;
-        const float left = inSection ? window->Pos.x + 5.0f : bounds.Min.x - 6.0f;
-        const float right = inSection ? window->Pos.x + window->Size.x - 5.0f : bounds.Max.x + 6.0f;
-        window->DrawList->AddRectFilled(ImVec2(left, bounds.Min.y + 3.0f), ImVec2(right, bounds.Max.y - 3.0f), ScaleAlpha(Col(Lerp(Palette::BoxBg, AccentRaw(), 0.3f)), lit), Metrics::ControlRounding);
+        if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && RowBounds().Contains(ImGui::GetIO().MousePos)) map->pointedRow = row;
+        if (map->marked[row]) FillRow(LitRowColor());
+        if (map->wantedRow == row) BringRowIntoView();
+        return first;
     }
 
     void SubmitRowInfo() {
@@ -529,15 +571,9 @@ namespace {
         return pressed;
     }
 
-    // Hover and press fill for clickable rows, inset so it never touches the
-    // list's rounded corners.
+    // Hover and press fill for clickable rows.
     void RowHighlight(const bool hovered, const bool held) {
-        if (!hovered && !held) return;
-        ImGuiWindow* window = ImGui::GetCurrentWindow();
-        const bool inSection = CurrentSection() != nullptr;
-        const float left = inSection ? window->Pos.x + 5.0f : g_row.origin.x - 6.0f;
-        const float right = inSection ? window->Pos.x + window->Size.x - 5.0f : g_row.origin.x + g_row.width + 6.0f;
-        window->DrawList->AddRectFilled(ImVec2(left, g_row.origin.y + 3.0f), ImVec2(right, g_row.origin.y + g_row.height - 3.0f), Col(held ? Palette::FillHover : Palette::BoxHover), Metrics::ControlRounding);
+        if (hovered || held) FillRow(Col(held ? Palette::FillHover : Palette::BoxHover));
     }
 
     int NextUntitledSection() {
@@ -602,6 +638,8 @@ namespace {
 
     int* g_activeHotkeyBinding = nullptr;
     bool g_waitingForHotkeyRelease = false;
+    // The Ctrl, Alt or Shift held so far while a key is recorded. Let go without another key, it is the key.
+    int g_loneModifier = 0;
     int g_recentlyBoundCode = 0;
     int g_hotkeyFrame = -1;
     bool g_hotkeyListeningThisFrame = false;
@@ -613,9 +651,15 @@ namespace {
         g_hotkeyListeningThisFrame = false;
     }
 
+    // The keybind being drawn: what it does, which the capture sheet says, and its place in the key map or -1.
+    const char* g_hotkeyAction = nullptr;
+    int g_hotkeyUse = -1;
+
     // Whether another key on this page is bound to `code`. The page's window is shared, so the keys of every module count.
     bool SharesKey(const int code) {
         if (code == 0 || code == InputBinding::Unbound || UiWidgets::ReadingForSearch()) return false;
+        // The map also knows which of them never work at the same time.
+        if (const KeyMap::Link* map = KeyMapLink()) return g_hotkeyUse >= 0 && map->clashing[g_hotkeyUse];
         ImGuiStorage& storage = ImGui::GetCurrentWindow()->RootWindow->StateStorage;
         const ImGuiID id = ImHashData(&code, sizeof(code), ImHashStr("##boundKey"));
         const ImGuiID frameId = ImHashStr("frame", 0, id);
@@ -635,26 +679,52 @@ namespace {
     }
 
     bool IsAnyBindingInputDown() {
-        for (int candidate = 1; candidate <= 0xFF; ++candidate) {
-            if (candidate != InputBinding::Unbound && InputBinding::IsDown(candidate)) return true;
-        }
-        for (int candidate = InputBinding::GamepadFirst; candidate <= InputBinding::GamepadLast; ++candidate) {
-            if (InputBinding::IsDown(candidate)) return true;
+        for (int candidate = 1; candidate < InputBinding::CodeCount; ++candidate) {
+            if (InputBinding::IsKeyDown(candidate)) return true;
         }
         return false;
     }
 
-    // The first input that is down and can be bound, or 0.
-    int PressedBindingCode(const UiWidgets::HotkeyKind kind) {
-        for (int candidate = 1; candidate <= 0xFF; ++candidate) {
-            if (candidate == VK_SHIFT || candidate == VK_CONTROL || candidate == VK_MENU) continue;
-            if (kind == UiWidgets::HotkeyKind::MenuToggle && !InputBinding::IsValidMenuCode(candidate)) continue;
-            if (InputBinding::IsDown(candidate)) return candidate;
+    // Windows acts on these itself, or closes the game.
+    bool IsTakenByWindows(const int binding) {
+        switch (binding) {
+            case InputBinding::Alt | VK_TAB:
+            case InputBinding::Alt | VK_ESCAPE:
+            case InputBinding::Alt | VK_SPACE:
+            case InputBinding::Alt | VK_RETURN:
+            case InputBinding::Alt | VK_F4:
+            case InputBinding::Ctrl | VK_ESCAPE:
+            case InputBinding::Ctrl | InputBinding::Shift | VK_ESCAPE:
+                return true;
+            default:
+                return false;
         }
-        for (int candidate = InputBinding::GamepadFirst; candidate <= InputBinding::GamepadLast; ++candidate) {
-            if (InputBinding::IsDown(candidate)) return candidate;
+    }
+
+    int HeldModifierKey() {
+        // Windows also holds the left Ctrl down for AltGr, so the right Alt is asked first.
+        for (const int key : {VK_RMENU, VK_LMENU, VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT}) {
+            if (InputBinding::IsKeyDown(key)) return key;
         }
         return 0;
+    }
+
+    // The binding the player has pressed, or 0: the first key that is down with the modifiers held, or a modifier that
+    // was let go again without one.
+    int PressedBinding(const UiWidgets::HotkeyKind kind) {
+        for (int candidate = 1; candidate < InputBinding::CodeCount; ++candidate) {
+            if (InputBinding::ModifierOf(candidate) != 0 || !InputBinding::IsKeyDown(candidate)) continue;
+            if (kind == UiWidgets::HotkeyKind::MenuToggle && !InputBinding::IsValidMenuCode(candidate)) continue;
+            g_loneModifier = 0;
+            const int binding = InputBinding::IsGamepadCode(candidate) ? candidate : candidate | InputBinding::HeldModifiers();
+            if (!IsTakenByWindows(binding)) return binding;
+            g_waitingForHotkeyRelease = true;
+            return 0;
+        }
+        const int held = HeldModifierKey();
+        const int pressed = held == 0 ? g_loneModifier : 0;
+        g_loneModifier = held;
+        return pressed;
     }
 
     // A keycap: a face over a darker lower edge. `sink` lowers the face onto
@@ -668,15 +738,16 @@ namespace {
         return faceRect;
     }
 
+    void CenteredText(ImDrawList* draw, ImFont* font, const float size, const float centerX, const float y, const ImU32 color, const char* text) {
+        draw->AddText(font, size, ImVec2(std::floor(centerX - TextWidth(font, size, text) * 0.5f), y), color, text);
+    }
+
     // A ring that breathes around something waiting for input, the kind of
     // live state that earns motion.
     void DrawListeningRing(ImDrawList* draw, const ImRect& around, const float rounding) {
         const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 5.0f);
         draw->AddRect(ImVec2(around.Min.x - 2.0f, around.Min.y - 2.0f), ImVec2(around.Max.x + 2.0f, around.Max.y + 2.0f), ImGui::GetColorU32(ImGuiCol_SliderGrab, 0.45f + 0.55f * pulse), rounding + 2.0f, 0, 2.0f);
     }
-
-    // Label of the KeybindRow being drawn, which the capture sheet names.
-    const char* g_hotkeyAction = nullptr;
 
     // The sheet's buttons from the previous frame. They are hit-tested
     // against raw input like the capture itself, so a click on them acts
@@ -686,10 +757,6 @@ namespace {
         ImRect remove;
     };
     CaptureSheetButtons g_captureButtons;
-
-    void CenteredText(ImDrawList* draw, ImFont* font, const float size, const float centerX, const float y, const ImU32 color, const char* text) {
-        draw->AddText(font, size, ImVec2(std::floor(centerX - TextWidth(font, size, text) * 0.5f), y), color, text);
-    }
 
     // While a key is being recorded, a sheet in the middle of the screen asks
     // for it over a dimmed backdrop: the key it replaces, what it is for, and
@@ -713,14 +780,17 @@ namespace {
             const float padding = std::round(fontSize * 1.5f);
             ImFont* strong = OverlayMenuTheme::StrongFont();
             const float titleSize = std::round(fontSize * 1.3f);
-            constexpr const char* title = "Press a key";
+            constexpr const char* title = "Press a key or a combination";
             const char* hint = kind == UiWidgets::HotkeyKind::MenuToggle ? "Controller buttons work too. Esc cancels." : "Mouse and controller buttons work too. Esc cancels.";
             const std::string current = InputBinding::Name(value);
-            const bool canRemove = kind == UiWidgets::HotkeyKind::Feature && value != InputBinding::Unbound;
+            const bool combining = g_loneModifier != 0;
+            const std::string keyText = combining ? InputBinding::ModifierNames(InputBinding::HeldModifiers()) : current;
+            const std::string hintText = combining ? "Let go to use " + InputBinding::Name(g_loneModifier) + " alone." : hint;
+            const bool canRemove = kind != UiWidgets::HotkeyKind::MenuToggle && value != InputBinding::Unbound;
 
             const float keyHeight = std::round(fontSize * 2.4f);
-            const float keyWidth = std::round((std::max)(fontSize * 6.0f, TextWidth(strong, fontSize, current.c_str()) + fontSize * 2.0f));
-            float contentWidth = (std::max)({fontSize * 17.0f, keyWidth, TextWidth(strong, titleSize, title), TextWidth(ImGui::GetFont(), SmallSize(), hint)});
+            const float keyWidth = std::round((std::max)(fontSize * 6.0f, TextWidth(strong, fontSize, keyText.c_str()) + fontSize * 2.0f));
+            float contentWidth = (std::max)({fontSize * 17.0f, TextWidth(strong, fontSize, current.c_str()) + fontSize * 2.0f, TextWidth(strong, titleSize, title), TextWidth(ImGui::GetFont(), SmallSize(), hint)});
             if (action) contentWidth = (std::max)(contentWidth, TextWidth(ImGui::GetFont(), fontSize, action));
             const float width = std::round((std::min)(contentWidth + padding * 2.0f, display.x - 32.0f));
             const float buttonHeight = ImGui::GetFrameHeight();
@@ -744,7 +814,7 @@ namespace {
             const ImVec2 keyMinimum(std::floor(centerX - keyWidth * 0.5f), y);
             const ImRect face = DrawKeycap(draw, keyMinimum, ImVec2(keyMinimum.x + keyWidth, keyMinimum.y + keyHeight), Palette::Fill, 0.0f);
             DrawListeningRing(draw, face, Metrics::ControlRounding);
-            CenteredText(draw, strong, fontSize, centerX, std::floor((face.Min.y + face.Max.y - fontSize) * 0.5f), Col(value == InputBinding::Unbound ? Palette::TextFaint : Palette::TextMuted), current.c_str());
+            CenteredText(draw, strong, fontSize, centerX, std::floor((face.Min.y + face.Max.y - fontSize) * 0.5f), Col(combining ? Palette::Text : value == InputBinding::Unbound ? Palette::TextFaint : Palette::TextMuted), keyText.c_str());
             y += keyHeight + titleGap;
 
             CenteredText(draw, strong, titleSize, centerX, y, Col(Palette::Text), title);
@@ -754,7 +824,7 @@ namespace {
                 y += actionHeight;
             }
             y += hintGap;
-            CenteredText(draw, ImGui::GetFont(), SmallSize(), centerX, y, Col(Palette::TextFaint), hint);
+            CenteredText(draw, ImGui::GetFont(), SmallSize(), centerX, y, Col(Palette::TextFaint), hintText.c_str());
             y += SmallSize() + buttonGap;
             draw->PopClipRect();
 
@@ -1895,6 +1965,8 @@ namespace UiWidgets {
         ImGui::PushID(strId);
         const bool listening = g_activeHotkeyBinding == &value;
         const std::string text = listening ? "Press a key..." : InputBinding::Name(value);
+        // Alt-tabbing away ends the recording, or it would take a key typed elsewhere.
+        if (listening && ImGui::GetIO().AppFocusLost) g_activeHotkeyBinding = nullptr;
 
         const ImVec2 size((std::max)(1.0f, width), ImGui::GetFrameHeight());
         const ImVec2 position = ImGui::GetCursorScreenPos();
@@ -1907,6 +1979,7 @@ namespace UiWidgets {
         if (pressed) {
             g_activeHotkeyBinding = &value;
             g_waitingForHotkeyRelease = true;
+            g_loneModifier = 0;
         }
 
         ImDrawList* draw = ImGui::GetWindowDrawList();
@@ -1914,13 +1987,17 @@ namespace UiWidgets {
         const ImRect face = DrawKeycap(draw, position, ImVec2(position.x + size.x, position.y + size.y), faceColor, active ? 2.0f : 0.0f);
         if (listening) DrawListeningRing(draw, face, Metrics::ControlRounding);
 
+        // A long combination is written smaller to fit.
+        const float margin = (std::min)(8.0f, size.x * 0.1f);
         ImFont* font = OverlayMenuTheme::StrongFont();
-        const float textWidth = TextWidth(font, FontSize(), text.c_str());
+        const float fit = (face.GetWidth() - margin * 2.0f) / (std::max)(1.0f, TextWidth(font, FontSize(), text.c_str()));
+        const float textSize = fit < 1.0f ? std::floor(FontSize() * (std::max)(fit, 0.75f)) : FontSize();
+        const float textWidth = TextWidth(font, textSize, text.c_str());
         const bool shared = SharesKey(value);
         const ImU32 textColor = listening ? AccentBrightColor() : Col(value == InputBinding::Unbound ? Palette::TextMuted : shared ? Palette::Warning : Palette::Text);
         if (shared && hovered) Tooltip("Another action uses this key too");
         draw->PushClipRect(face.Min, face.Max, true);
-        draw->AddText(font, FontSize(), Floor(ImVec2((std::max)(face.Min.x + 8.0f, (face.Min.x + face.Max.x - textWidth) * 0.5f), (face.Min.y + face.Max.y - FontSize()) * 0.5f)), textColor, text.c_str());
+        draw->AddText(font, textSize, Floor(ImVec2((std::max)(face.Min.x + margin, (face.Min.x + face.Max.x - textWidth) * 0.5f), (face.Min.y + face.Max.y - textSize) * 0.5f)), textColor, text.c_str());
         draw->PopClipRect();
         ImGui::RenderNavCursor(ImRect(position, ImVec2(position.x + size.x, position.y + size.y)), id);
 
@@ -1931,7 +2008,7 @@ namespace UiWidgets {
                 g_waitingForHotkeyRelease = IsAnyBindingInputDown();
             } else {
                 const ImVec2 mouse = ImGui::GetIO().MousePos;
-                const bool click = InputBinding::IsDown(VK_LBUTTON);
+                const bool click = InputBinding::IsKeyDown(VK_LBUTTON);
                 int code = 0;
                 if (click && g_captureButtons.remove.Contains(mouse)) {
                     code = VK_LBUTTON;
@@ -1941,7 +2018,7 @@ namespace UiWidgets {
                     code = VK_LBUTTON;
                 } else {
                     // Escape cancels; every other input becomes the key.
-                    code = PressedBindingCode(kind);
+                    code = PressedBinding(kind);
                     if (code != 0 && code != VK_ESCAPE) {
                         value = code;
                         changed = true;
@@ -1950,7 +2027,7 @@ namespace UiWidgets {
                 if (code != 0) {
                     // Held until released, so the input does not also reach
                     // the game or the menu.
-                    g_recentlyBoundCode = code;
+                    g_recentlyBoundCode = InputBinding::KeyOf(code);
                     g_activeHotkeyBinding = nullptr;
                     if (changed) UiFeedback::Play(UiFeedback::Sound::Confirm);
                 }
@@ -1968,7 +2045,7 @@ namespace UiWidgets {
 
         bool waitingForBoundRelease = false;
         if (g_recentlyBoundCode != 0) {
-            if (InputBinding::IsDown(g_recentlyBoundCode)) {
+            if (InputBinding::IsKeyDown(g_recentlyBoundCode)) {
                 waitingForBoundRelease = true;
             } else {
                 g_recentlyBoundCode = 0;
@@ -2377,10 +2454,44 @@ namespace UiWidgets {
         ImGui::PushID(strId);
         const float column = ControlColumn(kHotkeyButtonWidth);
         const float width = column > 0.0f ? column : kHotkeyButtonWidth;
-        LayoutRow(LabelWithInfo(label, help), 0.0f, width, ImGui::GetFrameHeight(), column <= 0.0f);
+        const RowText text = LabelWithInfo(label, help);
+        const ImVec2 control = LayoutRow(text, 0.0f, width, ImGui::GetFrameHeight(), column <= 0.0f, true);
+        const KeySlot slot{label, &value};
+        g_hotkeyUse = MapRow(&slot, 1, help, kind);
+        DrawLabelBlock(text, g_row.textPosition, g_row.textWidth);
+        ImGui::SetCursorScreenPos(control);
         g_hotkeyAction = label;
         const bool changed = HotkeyButton(strId, value, width, kind);
         g_hotkeyAction = nullptr;
+        g_hotkeyUse = -1;
+        FinishRow();
+        ImGui::PopID();
+        return changed;
+    }
+
+    bool KeybindsRow(const char* label, const char* strId, const KeySlot* slots, const int count, const HotkeyKind kind) {
+        if (!label || !strId || !slots || count <= 0) return false;
+        ImGui::PushID(strId);
+        const float gap = std::round(FontSize() * 0.4f);
+        const float capWidth = std::round(FontSize() * 2.7f);
+        const float width = (capWidth + gap) * static_cast<float>(count) - gap;
+        const RowText text = LabelWithInfo(label, nullptr);
+        const ImVec2 control = LayoutRow(text, 0.0f, width, ImGui::GetFrameHeight(), width > ImGui::GetContentRegionAvail().x * 0.7f, true);
+        const int firstUse = MapRow(slots, count, nullptr, kind);
+        DrawLabelBlock(text, g_row.textPosition, g_row.textWidth);
+        bool changed = false;
+        for (int index = 0; index < count; ++index) {
+            const auto& [action, value] = slots[index];
+            ImGui::PushID(index);
+            ImGui::SetCursorScreenPos(ImVec2(control.x + (capWidth + gap) * static_cast<float>(index), control.y));
+            g_hotkeyAction = action;
+            g_hotkeyUse = firstUse < 0 ? -1 : firstUse + index;
+            changed = HotkeyButton("key", *value, capWidth, kind) || changed;
+            if (ImGui::IsItemHovered()) Tooltip((std::string(action) + ": " + InputBinding::Name(*value)).c_str());
+            ImGui::PopID();
+        }
+        g_hotkeyAction = nullptr;
+        g_hotkeyUse = -1;
         FinishRow();
         ImGui::PopID();
         return changed;
