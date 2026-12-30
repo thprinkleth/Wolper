@@ -143,9 +143,15 @@ namespace {
         }
     }
 
+    bool IsRebinding() {
+        return overlayState.menuRebinding.load(std::memory_order_acquire) && overlayState.menuOpen.load(std::memory_order_acquire);
+    }
+
     // Toggles the menu on the first press of its binding and consumes every
-    // message of that key, so the game never sees it.
+    // message of that press, so the game never sees it.
     bool ConsumeMenuKey(const UINT message, const WPARAM wParam, const LPARAM lParam) {
+        // The key of a combination is the game's when it is pressed alone.
+        static bool pressedForMenu = false;
         if (!IsKeyMessage(message)) return false;
 
         const UINT rawVk = static_cast<UINT>(wParam);
@@ -153,7 +159,11 @@ namespace {
         const UINT genericVk = GenericVirtualKey(vk);
         const UINT scancode = (lParam >> 16) & 0xFF;
         const int menuToggle = overlayKeybinds.menuToggle;
-        const bool bindingMatches = menuToggle != 0 && menuToggle != 0x07 && (static_cast<int>(vk) == menuToggle || static_cast<int>(genericVk) == menuToggle);
+        const int menuKey = InputBinding::KeyOf(menuToggle);
+        const bool isMenuKey = menuKey != 0 && menuKey != InputBinding::Unbound && (static_cast<int>(vk) == menuKey || static_cast<int>(genericVk) == menuKey);
+        const bool firstKeyDown = IsKeyDown(message) && (lParam & (1LL << 30)) == 0;
+        if (isMenuKey && firstKeyDown) pressedForMenu = InputBinding::TakesPress(menuToggle);
+        const bool bindingMatches = isMenuKey && pressedForMenu;
         if (IsKeyDown(message) && !bindingMatches) {
             g_menuKeyCharacterScan = 0;
         }
@@ -167,8 +177,7 @@ namespace {
                 ClearPendingDeadKey(layout);
             }
         }
-        const bool suppress = overlayState.menuRebinding.load(std::memory_order_acquire) && overlayState.menuOpen.load(std::memory_order_acquire);
-        const bool firstKeyDown = IsKeyDown(message) && (lParam & (1LL << 30)) == 0;
+        const bool suppress = IsRebinding();
         if (!suppress && firstKeyDown) {
             const bool open = overlayState.menuOpen.load(std::memory_order_acquire);
             overlayState.menuOpen.store(!open, std::memory_order_release);
@@ -192,6 +201,12 @@ namespace {
             ClearPendingDeadKey(GetKeyboardLayout(0));
         }
         return true;
+    }
+
+    // A key pressed while the menu waits for one only becomes the new binding:
+    // Alt+F4 does not close the game, nor does Ctrl+F open the search.
+    bool ConsumeNewBinding(const UINT message) {
+        return IsRebinding() && (IsKeyDown(message) || IsCharacterMessage(message));
     }
 
     // Escape pressed in the menu stays the menu's until it is let go, so the
@@ -290,7 +305,7 @@ LRESULT __stdcall HookRuntime::WndProc(HWND hWnd, UINT message, WPARAM wParam, L
         return ForwardToNextProcedure(hWnd, message, wParam, lParam);
     }
 
-    if (ConsumeMenuKey(message, wParam, lParam) || ConsumeMenuKeyCharacter(message, lParam)) return 0;
+    if (ConsumeMenuKey(message, wParam, lParam) || ConsumeMenuKeyCharacter(message, lParam) || ConsumeNewBinding(message)) return 0;
 
     // Decided once, so every stage below routes this message the same way.
     const bool productCapturesInput = ProductExtension::ShouldCaptureInput();

@@ -6,7 +6,7 @@
 #include "src/State/OverlayState.h"
 
 namespace {
-    std::array<bool, InputBinding::CodeCount> g_previousDown{};
+    std::array<bool, InputBinding::BindingCount> g_previousDown{};
 
     bool IsBound(const int key) {
         return InputBinding::IsValidCode(key) && key != InputBinding::Unbound;
@@ -19,8 +19,8 @@ namespace {
     bool IsJustPressed(const int key) {
         if (!IsBound(key)) return false;
         const bool down = IsDown(key);
-        const bool pressed = down && !g_previousDown[key];
-        g_previousDown[key] = down;
+        const bool pressed = down && !g_previousDown[InputBinding::Index(key)];
+        g_previousDown[InputBinding::Index(key)] = down;
         return pressed;
     }
 } // namespace

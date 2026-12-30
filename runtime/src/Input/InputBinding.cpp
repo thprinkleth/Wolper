@@ -31,15 +31,21 @@ namespace {
     std::atomic<std::uint32_t> g_connectedXInputSlots{0};
     std::atomic<ULONGLONG> g_nextConnectionProbe{0};
 
+    // Every module's bindings read the same keyboard.
     struct SharedKeyboard {
         volatile LONG tracking;
+        volatile DWORD windowThread;
         volatile BYTE down[256];
+        // The modifiers held when each key went down.
+        volatile WORD pressedWith[256];
+        // When a module last looked for each combination, by InputBinding::Index.
+        volatile DWORD lookedFor[InputBinding::BindingCount];
     };
 
     SharedKeyboard* Keyboard() {
         static SharedKeyboard* const keyboard = []() -> SharedKeyboard* {
             wchar_t name[96]{};
-            swprintf_s(name, L"Local\\WolperKeyboardState-%lu", GetCurrentProcessId());
+            swprintf_s(name, L"Local\\WolperKeys-%lu", GetCurrentProcessId());
             const HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(SharedKeyboard), name);
             if (!mapping) return nullptr;
             return static_cast<SharedKeyboard*>(MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(SharedKeyboard)));
@@ -153,8 +159,10 @@ namespace {
 
     std::string LayoutCharacter(const int code) {
         // The high bit marks an accent that waits for the next letter.
-        const auto character = static_cast<wchar_t>(MapVirtualKeyW(static_cast<UINT>(code), MAPVK_VK_TO_CHAR) & 0x7FFFFFFFu);
+        auto character = static_cast<wchar_t>(MapVirtualKeyExW(static_cast<UINT>(code), MAPVK_VK_TO_CHAR, InputBinding::Layout()) & 0x7FFFFFFFu);
         if (character <= L' ') return {};
+        // Only A to Z come as they are printed on the key, not letters such as ö.
+        CharUpperBuffW(&character, 1);
         char text[4]{};
         const int length = WideCharToMultiByte(CP_UTF8, 0, &character, 1, text, static_cast<int>(sizeof(text)), nullptr, nullptr);
         return std::string(text, static_cast<std::size_t>(length));
@@ -165,12 +173,44 @@ namespace {
         if (keyboard && keyboard->tracking && FollowsKeyMessages(code)) return keyboard->down[code] != 0;
         return (GetAsyncKeyState(code) & 0x8000) != 0;
     }
+
+    bool GameInFront() {
+        DWORD process = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &process);
+        return process == GetCurrentProcessId();
+    }
+
+    int ReadModifiers(SHORT(WINAPI* keyState)(int)) {
+        return (keyState(VK_CONTROL) < 0 ? InputBinding::Ctrl : 0) | (keyState(VK_MENU) < 0 ? InputBinding::Alt : 0) | (keyState(VK_SHIFT) < 0 ? InputBinding::Shift : 0);
+    }
+
+    bool PressIsFor(const int key, const int modifiers) {
+        // Products look for their keys every frame, so one not looked for in this long is not in use.
+        constexpr DWORD LookedForMs = 2000;
+        SharedKeyboard* keyboard = Keyboard();
+        if (!keyboard) return (InputBinding::HeldModifiers() & modifiers) == modifiers;
+        const DWORD now = GetTickCount();
+        if (modifiers != 0) keyboard->lookedFor[InputBinding::Index(key | modifiers)] = now;
+        const int held = keyboard->tracking && FollowsKeyMessages(key) ? keyboard->pressedWith[key] : InputBinding::HeldModifiers();
+        if ((held & modifiers) != modifiers) return false;
+        for (int more = modifiers + InputBinding::Ctrl; more <= held; more += InputBinding::Ctrl) {
+            const bool namesMore = (more & modifiers) == modifiers && (more & held) == more;
+            if (namesMore && now - keyboard->lookedFor[InputBinding::Index(key | more)] < LookedForMs) return false;
+        }
+        return true;
+    }
 #else
     // The browser's key codes are Windows' virtual-key codes for the keys bindings use.
     std::array<std::atomic_bool, 256> g_down{};
 
     EM_BOOL OnKey(int type, const EmscriptenKeyboardEvent* event, void*) {
-        if (event->keyCode > 0 && event->keyCode < 256) g_down[event->keyCode].store(type == EMSCRIPTEN_EVENT_KEYDOWN);
+        unsigned code = event->keyCode;
+        // Pages can't change their keys, so the keypad's signs count as the others. Firefox has codes of its own for
+        // those, which elsewhere are media keys.
+        const bool typesCharacter = event->key[0] != '\0' && event->key[1] == '\0';
+        if (code == VK_SUBTRACT || (typesCharacter && code == 173)) code = VK_OEM_MINUS;
+        if (code == VK_ADD || (typesCharacter && (code == 61 || code == 171))) code = VK_OEM_PLUS;
+        if (code > 0 && code < 256) g_down[code].store(type == EMSCRIPTEN_EVENT_KEYDOWN);
         return EM_FALSE;
     }
 
@@ -256,6 +296,14 @@ namespace {
         TrackInput();
         return g_down[code].load();
     }
+
+    bool GameInFront() {
+        return true;
+    }
+
+    bool PressIsFor(int, const int modifiers) {
+        return (InputBinding::HeldModifiers() & modifiers) == modifiers;
+    }
 #endif
 
     struct NamedKey {
@@ -287,15 +335,47 @@ namespace {
 } // namespace
 
 namespace InputBinding {
+    int ModifierOf(const int key) {
+        switch (key) {
+            case VK_CONTROL:
+            case VK_LCONTROL:
+            case VK_RCONTROL:
+                return Ctrl;
+            case VK_MENU:
+            case VK_LMENU:
+            case VK_RMENU:
+                return Alt;
+            case VK_SHIFT:
+            case VK_LSHIFT:
+            case VK_RSHIFT:
+                return Shift;
+            default:
+                return 0;
+        }
+    }
+
     bool IsGamepadCode(const int code) {
         return code >= GamepadFirst && code <= GamepadLast;
     }
 
-    bool IsValidCode(const int code) {
-        return code == Unbound || (code > 0 && code <= 0xFF) || IsGamepadCode(code);
+    bool IsValidCode(const int binding) {
+        const int key = KeyOf(binding);
+        const bool keyOrMouse = key > 0 && key <= 0xFF;
+        if (ModifiersOf(binding) != 0) return keyOrMouse && key != Unbound && ModifierOf(key) == 0;
+        return keyOrMouse || IsGamepadCode(key);
     }
 
-    std::string Name(const int code) {
+    bool IsValidMenuCode(const int binding) {
+        return IsValidCode(binding) && KeyOf(binding) >= VK_BACK;
+    }
+
+    std::string ModifierNames(const int modifiers) {
+        return std::string(modifiers & Ctrl ? "Ctrl+" : "") + (modifiers & Alt ? "Alt+" : "") + (modifiers & Shift ? "Shift+" : "");
+    }
+
+    std::string Name(const int binding) {
+        const int code = KeyOf(binding);
+        if (ModifiersOf(binding) != 0) return ModifierNames(binding) + Name(code);
         if (code == 0 || code == Unbound) return "Unbound";
         switch (static_cast<GamepadButton>(code)) {
             case GamepadButton::A:
@@ -352,6 +432,10 @@ namespace InputBinding {
         return KeyName(code);
     }
 
+    std::string WithKey(const char* text, const int binding) {
+        return binding == Unbound ? text : std::string(text) + " (" + Name(binding) + ")";
+    }
+
     void InvalidateGamepad() {
         g_gamepadStale.store(true, std::memory_order_release);
     }
@@ -361,20 +445,50 @@ namespace InputBinding {
         return g_gamepadConnected.load(std::memory_order_acquire);
     }
 
-    bool IsDown(const int code) {
-        if (IsGamepadCode(code)) {
+    bool IsKeyDown(const int key) {
+        if (IsGamepadCode(key)) {
             EnsureGamepad();
-            const std::uint32_t mask = 1u << GamepadIndex(code);
+            const std::uint32_t mask = 1u << GamepadIndex(key);
             return (g_gamepadButtons.load(std::memory_order_acquire) & mask) != 0;
         }
-        if (!IsValidCode(code) || code == Unbound) return false;
-        return KeyDown(code);
+        return key > 0 && key <= 0xFF && key != Unbound && KeyDown(key);
+    }
+
+    int HeldModifiers() {
+#ifdef _WIN32
+        return ReadModifiers(GetAsyncKeyState);
+#else
+        return (KeyDown(VK_CONTROL) ? Ctrl : 0) | (KeyDown(VK_MENU) ? Alt : 0) | (KeyDown(VK_SHIFT) ? Shift : 0);
+#endif
+    }
+
+    bool TakesPress(const int binding) {
+        const int key = KeyOf(binding);
+        return IsValidCode(binding) && (IsGamepadCode(key) || PressIsFor(key, ModifiersOf(binding)));
+    }
+
+    bool IsDown(const int binding) {
+        // A combination is looked for while its key is up too, so the key's other bindings know of it.
+        if (ModifiersOf(binding) != 0) return TakesPress(binding) && IsKeyDown(KeyOf(binding));
+        return IsKeyDown(binding) && TakesPress(binding);
+    }
+
+    bool Press::Pressed(const int binding) {
+        const bool wasDown = down_;
+        down_ = IsDown(binding);
+        return down_ && !wasDown && GameInFront();
     }
 
 #ifdef _WIN32
+    HKL Layout() {
+        const SharedKeyboard* keyboard = Keyboard();
+        return GetKeyboardLayout(keyboard ? keyboard->windowThread : 0);
+    }
+
     void ObserveWindowMessage(const HWND window, const UINT message, const WPARAM wParam, const LPARAM) {
         SharedKeyboard* keyboard = Keyboard();
         if (!keyboard) return;
+        keyboard->windowThread = GetCurrentThreadId();
         const bool focusLost = message == WM_KILLFOCUS || message == WM_DESTROY || (message == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE) || (message == WM_ACTIVATEAPP && !wParam);
         if (focusLost) {
             InterlockedExchange(&keyboard->tracking, 0);
@@ -383,13 +497,20 @@ namespace InputBinding {
         if (message != WM_KEYDOWN && message != WM_SYSKEYDOWN && message != WM_KEYUP && message != WM_SYSKEYUP) return;
         if (!keyboard->tracking) {
             if (GetForegroundWindow() != window) return;
-            for (int code = 1; code <= 0xFF; ++code)
+            const auto held = static_cast<WORD>(ReadModifiers(GetKeyState));
+            for (int code = 1; code <= 0xFF; ++code) {
                 keyboard->down[code] = (GetAsyncKeyState(code) & 0x8000) != 0;
+                keyboard->pressedWith[code] = held;
+            }
             InterlockedExchange(&keyboard->tracking, 1);
             return;
         }
         const int code = static_cast<int>(wParam & 0xFF);
-        if (code != VK_PROCESSKEY) keyboard->down[code] = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+        if (code == VK_PROCESSKEY) return;
+        const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+        // As of this message, since Ctrl may be up again by now.
+        if (down && !keyboard->down[code]) keyboard->pressedWith[code] = static_cast<WORD>(ReadModifiers(GetKeyState));
+        keyboard->down[code] = down;
     }
 #endif
 } // namespace InputBinding

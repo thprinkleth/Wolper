@@ -26,5 +26,7 @@
 #define VK_RSHIFT 0xA1
 #define VK_LCONTROL 0xA2
 #define VK_RCONTROL 0xA3
+#define VK_LMENU 0xA4
+#define VK_RMENU 0xA5
 #define VK_OEM_PLUS 0xBB
 #define VK_OEM_MINUS 0xBD
