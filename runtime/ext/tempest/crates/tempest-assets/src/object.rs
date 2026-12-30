@@ -462,5 +462,5 @@ pub fn write_parsed(p: &Parsed, layout: Layout, none: FName) -> Vec<u8> {
 
 /// The `None` name of a package (every package that has objects has one).
 pub fn none_name(pkg: &Package) -> FName {
-    FName::new(pkg.find_name("None").unwrap_or(0))
+    pkg.none_name()
 }

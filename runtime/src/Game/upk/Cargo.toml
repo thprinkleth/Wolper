@@ -11,6 +11,7 @@ crate-type = ["staticlib"]
 
 [dependencies]
 tempest-assets = { path = "../../../ext/tempest/crates/tempest-assets" }
+tempest-upk = { path = "../../../ext/tempest/crates/tempest-upk" }
 serde_json = { version = "1", features = ["preserve_order"] }
 libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"] }
 

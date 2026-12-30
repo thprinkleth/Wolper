@@ -39,6 +39,11 @@ namespace UpkTool {
     // One Wwise medium of a sound package as samples, with no session and on any thread: "channels", one or two, and
     // "sampleRate", with 32-bit floats as the payload, each channel's after the one before.
     Reply ReadSound(const std::string& path, std::uint64_t offset, std::size_t size);
+
+    // What this module's readers take from their next call on: each at most this many threads for one call, the
+    // caller's among them, and this many bytes in each of its caches of packages.
+    void LimitReaders(std::size_t threads, std::size_t keptBytes);
+    inline constexpr std::size_t NoLimit = SIZE_MAX;
 #endif
 
     // The game's folder open in a reader, opened at its first call, as a caller whose answers are all kept elsewhere

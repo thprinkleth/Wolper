@@ -1,10 +1,10 @@
-//! The Studio's view of a game's `.dat` marshals: the assembly and every
-//! language file of a cooked folder, opened together, addressed by a
-//! document id (`assembly`, `INT`, `FRA`…), with the JSON shapes `upk
-//! serve` returns.
+//! The Studio's view of a game's `.dat` marshals: the assembly and the
+//! English language file of a cooked folder, addressed by a document id
+//! (`assembly`, `INT`), with the JSON shapes `upk serve` returns.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde_json::{json, Value as J};
 use tempest_upk::io::{Error, Result};
@@ -16,6 +16,9 @@ pub struct Workspace {
     pub dir: PathBuf,
     pub tokens: Tokens,
     pub docs: Vec<(String, Doc)>,
+    /// The `INT` language file, read when it is first asked for (Wolper): few reads need its texts, and it takes
+    /// about as long and as much memory as the assembly. The other languages are never read.
+    english: OnceLock<Option<Doc>>,
     /// `MSG_ID` → row index of the message set, per language document, with
     /// the edit count it was built at.
     msg_index: HashMap<String, (usize, HashMap<u64, usize>)>,
@@ -24,60 +27,25 @@ pub struct Workspace {
     pub id_range: Option<(u64, u64)>,
 }
 
-/// `Lang_<EXT>.dat` files under a `Localization` folder next to the cooked folder.
-fn language_files(cooked: &Path) -> Vec<(String, PathBuf)> {
-    let mut out = Vec::new();
-    let parent = cooked.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| cooked.to_path_buf());
-    for base in [parent.join("Localization"), cooked.join("Localization")] {
-        let Ok(rd) = std::fs::read_dir(&base) else { continue };
-        let mut dirs: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
-        dirs.sort();
-        for d in dirs {
-            let ext = d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let f = d.join(format!("Lang_{ext}.dat"));
-            if f.is_file() {
-                out.push((ext.to_ascii_uppercase(), f));
-            }
-        }
-        if !out.is_empty() {
-            break;
-        }
-    }
-    // INT first: it is the default language and what the editor shows inline.
-    out.sort_by_key(|(e, _)| (e != "INT", e.clone()));
-    out
-}
-
 impl Workspace {
-    /// Open `assembly.dat` of the cooked folder and the language files.
+    /// Open `assembly.dat` of the cooked folder.
     pub fn open(cooked: &Path) -> Result<Workspace> {
         let tokens = Tokens::for_dir(cooked);
-        let mut docs = Vec::new();
-        let asm = cooked.join("assembly.dat");
-        let langs = language_files(cooked);
-        // The files are independent: parse them all at once.
-        let (assembly, parsed) = std::thread::scope(|s| {
-            let assembly = asm.is_file().then(|| s.spawn(|| Doc::open(&asm, &tokens)));
-            let langs: Vec<_> = langs.iter().map(|(_, path)| s.spawn(|| Doc::open(path, &tokens))).collect();
-            let join = |h: std::thread::ScopedJoinHandle<'_, Result<Doc>>| h.join().unwrap_or_else(|_| Err(Error::Format("parser panicked".into())));
-            (assembly.map(join), langs.into_iter().map(join).collect::<Vec<_>>())
-        });
-        if let Some(a) = assembly {
-            docs.push(("assembly".to_string(), a?));
-        }
-        for ((ext, path), d) in langs.into_iter().zip(parsed) {
-            match d {
-                Ok(d) => docs.push((ext, d)),
-                Err(e) => eprintln!("mcts: {}: {e}", path.display()),
-            }
-        }
-        if docs.is_empty() {
-            return Err(Error::Format(format!("no assembly.dat or Localization/*/Lang_*.dat next to {}", cooked.display())));
-        }
-        Ok(Workspace { dir: cooked.to_path_buf(), tokens, docs, msg_index: HashMap::new(), edits: HashMap::new(), id_range: None })
+        let docs = vec![("assembly".to_string(), Doc::open(&cooked.join("assembly.dat"), &tokens)?)];
+        Ok(Workspace { dir: cooked.to_path_buf(), tokens, docs, english: OnceLock::new(), msg_index: HashMap::new(), edits: HashMap::new(), id_range: None })
+    }
+
+    fn open_english(&self) -> Option<Doc> {
+        let folders = [self.dir.parent().unwrap_or(&self.dir), &self.dir];
+        folders.iter().find_map(|folder| Doc::open(&folder.join("Localization/INT/Lang_INT.dat"), &self.tokens).ok())
     }
 
     pub fn doc(&self, id: &str) -> Result<&Doc> {
+        if id == "INT" {
+            if let Some(doc) = self.english.get_or_init(|| self.open_english()) {
+                return Ok(doc);
+            }
+        }
         self.docs.iter().find(|(k, _)| k == id).map(|(_, d)| d).ok_or_else(|| Error::Format(format!("no document {id}")))
     }
 

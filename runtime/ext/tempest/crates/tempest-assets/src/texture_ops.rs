@@ -144,11 +144,21 @@ pub fn export_png(db: &ClassDb, pkg: &Package, pkg_name: &str, src: &TextureSour
 pub fn export_png_preview(db: &ClassDb, pkg: &Package, pkg_name: &str, src: &TextureSource, i: usize, obj: &Object, max_size: u32) -> Result<Vec<u8>> {
     let fname = format_name(db, pkg, obj);
     let format = PixelFormat::from_name(&fname).ok_or_else(|| Error::Format(format!("unsupported pixel format {fname}")))?;
-    let mips = available_mips(pkg, pkg_name, src, i, obj)?;
-    let pick = mips.iter().position(|(w, h, _)| *w <= max_size && *h <= max_size).unwrap_or(mips.len().saturating_sub(1));
-    let (w, h, d) = mips.get(pick).ok_or_else(|| Error::Format("no mips available".into()))?;
-    let rgba = dds::decode_rgba(format, *w, *h, d)?;
-    dds::write_png_with(*w, *h, &rgba, true)
+    let (w, h, d) = match mip_within(pkg, pkg_name, src, i, obj, max_size) {
+        Some(mip) => mip,
+        None => available_mips(pkg, pkg_name, src, i, obj)?.pop().ok_or_else(|| Error::Format("no mips available".into()))?,
+    };
+    let rgba = dds::decode_rgba(format, w, h, &d)?;
+    dds::write_png_with(w, h, &rgba, true)
+}
+
+/// The largest mip no wider/taller than `max_size` that has data. The larger
+/// ones, most of a texture's bytes, are not read.
+fn mip_within(pkg: &Package, pkg_name: &str, src: &TextureSource, i: usize, obj: &Object, max_size: u32) -> Option<(u32, u32, Vec<u8>)> {
+    let Native::Texture2D(t) = &obj.native else { return None };
+    let path = engine_path(pkg, pkg_name, i);
+    let obscured = pkg.summary.compression_flags & compression::OBSCURED != 0;
+    t.mips.iter().enumerate().map(|(mi, m)| (mi, m, m.size_x as u32, m.size_y as u32)).filter(|(_, _, w, h)| *w <= max_size && *h <= max_size).find_map(|(mi, m, w, h)| Some((w, h, src.mip_data(&path, mi, m, obscured).ok()??)))
 }
 
 /// RGBA8 pixels of the largest available mip (no PNG encoding), for embedding

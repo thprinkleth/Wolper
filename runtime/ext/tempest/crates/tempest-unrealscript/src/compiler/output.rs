@@ -1036,7 +1036,7 @@ impl<'c, 'a> Emitter<'c, 'a> {
             }
         }
         self.pkg.exports = exports;
-        self.pkg.export_data = data;
+        self.pkg.export_data = data.into();
         self.pkg.depends = vec![Vec::new(); n];
         let s = &mut self.pkg.summary;
         s.tag = PACKAGE_FILE_TAG;

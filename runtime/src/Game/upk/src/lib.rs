@@ -157,9 +157,15 @@ pub unsafe extern "C" fn wolper_upk_call(reader: *mut Reader, method: *const u8,
     }));
     match outcome {
         Ok(Ok((result, payloads))) => {
+            const LARGE: usize = 4 << 20;
+            let large = payloads.iter().map(Vec::len).sum::<usize>() > LARGE;
             sink.give(RESULT, &result);
-            for payload in &payloads {
-                sink.give(PAYLOAD, payload);
+            for payload in payloads {
+                sink.give(PAYLOAD, &payload);
+            }
+            if large && tempest_upk::share::limited() {
+                // SAFETY: no arguments to uphold.
+                unsafe { libmimalloc_sys::mi_collect(true) };
             }
         }
         Ok(Err(error)) => sink.give(ERROR, error.as_bytes()),
@@ -185,7 +191,7 @@ pub unsafe extern "C" fn wolper_upk_close(reader: *mut Reader) {
     }));
 }
 
-/// The data tables of a cooked folder alone (assembly.dat and the language files), for a caller that reads no
+/// The data tables of a cooked folder alone (assembly.dat and the English texts), for a caller that reads no
 /// packages: linking only these functions leaves the package reader out of its DLL. Null when they can't be read,
 /// after `receive` got the error text.
 ///
@@ -256,6 +262,12 @@ pub unsafe extern "C" fn wolper_upk_tables_close(tables: *mut Workspace) {
         // SAFETY: no arguments to uphold.
         unsafe { libmimalloc_sys::mi_collect(true) };
     }));
+}
+
+/// What every reader takes from its next call on: threads side by side, and bytes in each cache of packages.
+#[no_mangle]
+pub extern "C" fn wolper_upk_limit(threads: usize, kept_bytes: usize) {
+    tempest_upk::share::limit(threads, kept_bytes);
 }
 
 /// Changes whenever the reader's sources or dependencies do.

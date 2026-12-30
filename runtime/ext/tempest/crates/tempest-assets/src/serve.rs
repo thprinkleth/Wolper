@@ -475,21 +475,20 @@ impl Server {
     }
 
     /// Keeps an unedited package after `package.close`, newest last, within a
-    /// budget of file bytes: readers that close a package after each read come
-    /// back to it, and reading it again costs tens of milliseconds. A kept
-    /// package holds about twice its file size, decompressed and parsed.
+    /// budget of bytes held: readers that close a package after each read come
+    /// back to it, and reading it again costs tens of milliseconds.
     fn keep_closed(&mut self, k: String, ed: Editor<'static>) {
-        const BUDGET: u64 = 256 << 20;
+        const BUDGET: usize = 512 << 20;
+        let budget = tempest_upk::share::kept_bytes(BUDGET);
         let stamp = file_stamp(Path::new(&k));
         if stamp.is_none() {
             return;
         }
         self.closed.retain(|(c, _, _)| *c != k);
         self.closed.push((k, stamp, ed));
-        let mut total: u64 = self.closed.iter().map(|(_, s, _)| s.map_or(0, |(len, _)| len)).sum();
-        while total > BUDGET && self.closed.len() > 1 {
-            let (_, s, _) = self.closed.remove(0);
-            total -= s.map_or(0, |(len, _)| len);
+        let mut held: usize = self.closed.iter().map(|(_, _, ed)| ed.pkg.held()).sum();
+        while held > budget && self.closed.len() > 1 {
+            held -= self.closed.remove(0).2.pkg.held();
         }
     }
 
@@ -623,7 +622,12 @@ impl Server {
             "workspace.packages" => Ok(self.workspace_packages()),
             "workspace.search" => self.workspace_search(p),
             "workspace.summary" => self.workspace_summary(s(p, "path")?),
-            "package.open" => self.package_open(s(p, "path")?),
+            "package.open" => {
+                let path = s(p, "path")?;
+                let opened = self.package_open(path)?;
+                self.prefetch_decompile(path);
+                Ok(opened)
+            }
             "package.tables" => {
                 let path = s(p, "path")?;
                 let ed = self.editor(path)?;
@@ -1140,10 +1144,6 @@ impl Server {
         v["path"] = J::from(path);
         v["dirty"] = J::from(ed.is_dirty());
         v["loadMs"] = J::from(t.elapsed().as_millis() as u64);
-        let is_script = ed.pkg.summary.package_flags & pkgf::CONTAINS_SCRIPT != 0;
-        if is_script {
-            self.prefetch_decompile(path);
-        }
         Ok(v)
     }
 
@@ -1152,7 +1152,8 @@ impl Server {
     fn prefetch_decompile(&mut self, path: &str) {
         let k = key(path);
         let stamp = file_stamp(Path::new(path));
-        if stamp.is_none() || self.scripts.contains_key(&k) || self.script_jobs.get(&k).is_some_and(|(s, _)| *s == stamp) {
+        let is_script = self.editors.get(&k).is_some_and(|ed| ed.pkg.summary.package_flags & pkgf::CONTAINS_SCRIPT != 0);
+        if !is_script || stamp.is_none() || self.scripts.contains_key(&k) || self.script_jobs.get(&k).is_some_and(|(s, _)| *s == stamp) {
             return;
         }
         let file = PathBuf::from(path);
@@ -1744,12 +1745,10 @@ impl Server {
 
     fn object_extract(&mut self, p: &J) -> Res<J> {
         let path = s(p, "path")?;
-        let out = s(p, "out")?;
         let i = self.export_of(path, p)?;
-        let ed = self.editor(path)?;
-        let data = &ed.pkg.export_data[i];
-        std::fs::write(out, data)?;
-        Ok(json!({ "out": out, "bytes": data.len() }))
+        let data = self.editor(path)?.pkg.export_data[i].clone();
+        let bytes = data.len();
+        Ok(json!({ "data": self.bins.add(data), "bytes": bytes }))
     }
 
     // ----- textures ---------------------------------------------------------

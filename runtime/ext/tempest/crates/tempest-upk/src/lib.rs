@@ -11,6 +11,8 @@ pub mod image;
 pub mod io;
 pub mod lzo;
 pub mod package;
+pub mod payloads;
+pub mod share;
 pub mod tfc;
 
 pub use file::PackageFile;

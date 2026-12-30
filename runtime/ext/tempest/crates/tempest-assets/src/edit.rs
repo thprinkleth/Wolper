@@ -133,8 +133,7 @@ const LEVEL_CLASSES: [&str; 5] = ["Actor", "Level", "World", "SequenceObject", "
 impl<'a> Editor<'a> {
     pub fn open(db: &'a ClassDb, path: impl AsRef<Path>) -> Result<Editor<'a>> {
         let path = path.as_ref();
-        let pf = PackageFile::open(path)?;
-        let pkg = pf.load()?;
+        let pkg = PackageFile::open(path)?.into_package()?;
         let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         Ok(Editor::from_package(db, name, pkg))
     }
@@ -274,7 +273,7 @@ impl<'a> Editor<'a> {
             tail.dirty.push(self.dirty.remove(&j));
         }
         tail.exports = cut(&mut self.pkg.exports, ne);
-        tail.data = cut(&mut self.pkg.export_data, ne);
+        tail.data = self.pkg.export_data.split_off(ne);
         tail.depends = cut(&mut self.pkg.depends, ne);
         tail.imports = cut(&mut self.pkg.imports, ni);
         tail.names = cut(&mut self.pkg.names, nn);

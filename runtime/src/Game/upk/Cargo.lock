@@ -1338,6 +1338,7 @@ dependencies = [
  "mimalloc",
  "serde_json",
  "tempest-assets",
+ "tempest-upk",
 ]
 
 [[package]]

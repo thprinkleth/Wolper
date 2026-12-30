@@ -17,6 +17,7 @@ void* wolper_upk_tables_open(const char* folder, std::size_t folderSize, Receive
 void wolper_upk_tables_call(void* tables, const char* method, std::size_t methodSize, const char* params, std::size_t paramsSize, Receive receive, void* context);
 void wolper_upk_tables_close(void* tables);
 void wolper_upk_sound(const char* path, std::size_t pathSize, std::uint64_t offset, std::size_t size, Receive receive, void* context);
+void wolper_upk_limit(std::size_t threads, std::size_t keptBytes);
 std::uint64_t wolper_upk_stamp();
 }
 
@@ -71,6 +72,10 @@ namespace UpkTool {
         UnparsedReply reply;
         wolper_upk_sound(path.data(), path.size(), offset, size, &ReceiveReply, &reply);
         return std::move(reply).Parse();
+    }
+
+    void LimitReaders(std::size_t threads, std::size_t keptBytes) {
+        wolper_upk_limit(threads, keptBytes);
     }
 
     // A second reader took a first load of a match from 11 s to about 8, a third with more threads calling to about

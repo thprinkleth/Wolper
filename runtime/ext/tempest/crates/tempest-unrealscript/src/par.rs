@@ -25,7 +25,7 @@ pub fn jobs() -> usize {
     if let Some(n) = std::env::var("USCRIPT_JOBS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|&n| n > 0) {
         return n;
     }
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+    tempest_upk::share::threads()
 }
 
 /// `items.iter().map(f).collect()`, with the calls spread over [`jobs`] threads.

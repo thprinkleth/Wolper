@@ -12,6 +12,17 @@ Changes to Tempest's code:
 - `crates/tempest-upk/src/image.rs` (new), used by `file.rs` and `tfc.rs`: package and texture-cache files are read
   by range with `pread` under emscripten (the browser viewer), whose `mmap` would copy whole files of up to 1.36 GB
   into memory. Windows still maps them. `Tfc::raw` returns a `Cow`, so `tempest-assets/src/texcache.rs` borrows it.
+- `crates/tempest-upk/src/share.rs` (new): a host can hold the readers to so many threads and so many bytes in each
+  cache of packages. Everything that spread over all processors, and the two caches, keep to it.
+- `crates/tempest-upk/src/payloads.rs` (new): a package opened with `PackageFile::into_package` reads each export's
+  payload from its file when it is first looked at. The class database, the shared material packages and the server's
+  editors open theirs that way, and the caches count the bytes held instead of the file sizes. `Package` builds its
+  name lookup on its first `find_name`, and its tables are sized up front.
+- `crates/tempest-unrealscript/src/context.rs`: `load_files_parallel` leaves the exports of one class unparsed, for
+  the class database the shader caches, which it dropped after parsing them.
+- `crates/tempest-assets/src/mcts/workspace.rs`: opening the tables reads the assembly alone. The English texts are
+  read when they are first asked for, the other languages never.
+- `crates/tempest-assets/src/texture_ops.rs`: a texture's preview reads only the mip it shows.
 
 The rest are in `crates/tempest-assets/src/serve.rs`:
 
@@ -25,6 +36,8 @@ The rest are in `crates/tempest-assets/src/serve.rs`:
   module does, lost its parent's `Op` and `LookupTableChunkSize`: such a table read as one number for all three axes.
 - An `exact` `workspace.search` whose path names an object of another class answers nothing instead of scanning
   every package. Callers trying one material class after another spent seconds on those scans in a replay load.
+- A script package is decompiled ahead only for `package.open` itself, not for each reading method that opens one.
+- `object.extract` answers with the payload instead of writing it to a file.
 
 To update the copy, replace these files with the same ones from a newer Tempest checkout and apply these changes
 again. Then update the commit above and run `cargo build` once in `runtime/src/Game/upk`, so its `Cargo.lock`

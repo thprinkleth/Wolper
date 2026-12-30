@@ -5,10 +5,12 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use crate::flags::{self, compression, pkg};
 use crate::io::{Error, FName, Guid, PackageIndex, Reader, Result, Writer};
 use crate::lzo;
+use crate::payloads::Payloads;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GenerationInfo {
@@ -240,12 +242,15 @@ pub struct Package {
     /// Raw bytes between the end of the parsed header tables and
     /// `TotalHeaderSize` (thumbnail table etc.), kept verbatim.
     pub header_tail: Vec<u8>,
-    pub export_data: Vec<Vec<u8>>,
+    pub export_data: Payloads,
     /// Bytes after the last export payload (normally empty).
     pub trailing: Vec<u8>,
     /// Whether the on-disk file was compressed; the writer can re-compress.
     pub was_compressed: bool,
-    name_lookup: HashMap<String, u32>,
+    /// Lower-case name → its index, made when a name is first looked for: most readers never look for one.
+    name_lookup: OnceLock<HashMap<String, u32>>,
+    /// The one name that is looked for all the time, found without the rest.
+    none: OnceLock<u32>,
 }
 
 impl Package {
@@ -312,6 +317,12 @@ impl Package {
     fn parse_tables(&mut self, data: &[u8], payloads: bool) -> Result<()> {
         let s = &self.summary;
         let mut r = Reader::new(data);
+        // At their size from the start: growing them leaves as much memory again behind. A broken count asks for no more
+        // than the file could hold.
+        let room = |count: i32| (count.max(0) as usize).min(data.len() / 4);
+        self.names.reserve_exact(room(s.name_count));
+        self.imports.reserve_exact(room(s.import_count));
+        self.exports.reserve_exact(room(s.export_count));
 
         r.seek(s.name_offset as usize);
         for _ in 0..s.name_count {
@@ -362,6 +373,7 @@ impl Package {
 
         if s.depends_offset > 0 {
             r.seek(s.depends_offset as usize);
+            self.depends.reserve_exact(room(s.export_count));
             for _ in 0..s.export_count {
                 self.depends.push(r.array(|r| r.i32())?);
             }
@@ -387,7 +399,6 @@ impl Package {
             self.header_tail = data[tables_end..header_end].to_vec();
         }
         if !payloads {
-            self.rebuild_name_lookup();
             return Ok(());
         }
 
@@ -409,15 +420,23 @@ impl Package {
         if max_end < data.len() {
             self.trailing = data[max_end..].to_vec();
         }
-        self.rebuild_name_lookup();
         Ok(())
     }
 
+    /// After `names` was changed directly.
     pub fn rebuild_name_lookup(&mut self) {
-        self.name_lookup.clear();
-        for (i, n) in self.names.iter().enumerate() {
-            self.name_lookup.entry(n.name.to_ascii_lowercase()).or_insert(i as u32);
-        }
+        self.name_lookup = OnceLock::new();
+        self.none = OnceLock::new();
+    }
+
+    fn lookup(&self) -> &HashMap<String, u32> {
+        self.name_lookup.get_or_init(|| {
+            let mut lookup = HashMap::with_capacity(self.names.len());
+            for (i, n) in self.names.iter().enumerate() {
+                lookup.entry(n.name.to_ascii_lowercase()).or_insert(i as u32);
+            }
+            lookup
+        })
     }
 
     // ----- name helpers -------------------------------------------------
@@ -513,7 +532,12 @@ impl Package {
     }
 
     pub fn find_name(&self, name: &str) -> Option<u32> {
-        self.name_lookup.get(&name.to_ascii_lowercase()).copied()
+        self.lookup().get(&name.to_ascii_lowercase()).copied()
+    }
+
+    /// `None`, which every package that has objects has.
+    pub fn none_name(&self) -> FName {
+        FName::new(*self.none.get_or_init(|| self.names.iter().position(|n| n.name.eq_ignore_ascii_case("None")).unwrap_or(0) as u32))
     }
 
     /// Find or append a name-table entry (case-insensitive like `FName`).
@@ -524,8 +548,17 @@ impl Package {
         let i = self.names.len() as u32;
         // 0x0007001000000000: RF_TagExp | RF_LoadForClient | RF_LoadForServer | RF_LoadForEdit
         self.names.push(NameEntry { name: name.to_string(), flags: 0x0007_0010_0000_0000 });
-        self.name_lookup.insert(name.to_ascii_lowercase(), i);
+        self.name_lookup.get_mut().expect("made by find_name").insert(name.to_ascii_lowercase(), i);
+        self.none = OnceLock::new();
         i
+    }
+
+    /// About how much memory the package takes: its tables, and the payloads read so far.
+    pub fn held(&self) -> usize {
+        const TEXT: usize = 24;
+        let names = self.names.len() * (std::mem::size_of::<NameEntry>() + TEXT);
+        let exports = self.exports.len() * (std::mem::size_of::<ObjectExport>() + std::mem::size_of::<Vec<i32>>());
+        names + exports + self.export_data.held() + self.trailing.len()
     }
 
     /// Build an `FName` for `Name` or `Name_N` text.
@@ -533,7 +566,7 @@ impl Package {
     /// storage): the start of a new package made like this one.
     pub fn clear_contents(&mut self) {
         self.names.clear();
-        self.name_lookup.clear();
+        self.rebuild_name_lookup();
         self.imports.clear();
         self.exports.clear();
         self.export_data.clear();
@@ -753,7 +786,7 @@ impl Package {
 
         // Export payloads.
         let mut serial = Vec::with_capacity(self.exports.len());
-        for d in &self.export_data {
+        for d in self.export_data.iter() {
             // `SavePackage` leaves `SerialOffset` 0 for exports without data
             // (the cooker's placeholders).
             serial.push((if d.is_empty() { 0 } else { body.tell() as i32 }, d.len() as i32));
@@ -1004,7 +1037,7 @@ fn compress_chunks(image: &[u8], ranges: &[(usize, usize)], obscure: bool) -> Ve
 /// `f(0..n)` spread over the cores, results in order. Chunks are independent,
 /// so (de)compression scales with them.
 pub(crate) fn par_map<R: Send>(n: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
-    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(n).max(1);
+    let workers = crate::share::threads().min(n).max(1);
     if workers == 1 {
         return (0..n).map(f).collect();
     }

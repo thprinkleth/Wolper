@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use tempest_upk::flags::{cpf, func};
 use tempest_upk::io::{FName, PackageIndex, Result};
-use tempest_upk::Package;
+use tempest_upk::{Package, PackageFile};
 
 use crate::objects::{self, ExportInfo, Layout, ObjectBody, ParsedObject, PropertyData, PropertyKind, StructData};
 
@@ -41,7 +41,7 @@ impl LoadedPackage {
     /// A package with its tables indexed and no exports parsed yet.
     pub fn new(name: String, path: PathBuf, pkg: Package) -> LoadedPackage {
         let layout = objects::probe_layout(&pkg);
-        let none_name = pkg.find_name("None").unwrap_or(0);
+        let none_name = pkg.none_name().index;
         let mut lp = LoadedPackage { name, path, pkg, layout, objects: Vec::new(), none_name, path_index: HashMap::new(), shadow: false, import_cache: OnceLock::new() };
         for i in 0..lp.pkg.exports.len() {
             let p = lp.pkg.object_path(PackageIndex::export(i)).to_ascii_lowercase();
@@ -189,7 +189,7 @@ impl Context {
     }
 
     fn parse_all(&mut self, slot: usize) {
-        let objs = parse_objects(&self.packages[slot]);
+        let objs = parse_objects(&self.packages[slot], "");
         self.packages[slot].objects = objs;
         self.register_natives(slot);
     }
@@ -206,13 +206,14 @@ impl Context {
     }
 
     /// Load and parse several packages at once (the files are independent
-    /// until they are registered), then add them in the given order.
-    pub fn load_files_parallel(&mut self, files: &[PathBuf]) -> Result<Vec<usize>> {
+    /// until they are registered), then add them in the given order. Their
+    /// payloads stay in the files, and exports of class `unread` unparsed.
+    pub fn load_files_parallel(&mut self, files: &[PathBuf], unread: &str) -> Result<Vec<usize>> {
         let loaded: Vec<Result<LoadedPackage>> = crate::par::map(files, |path| {
-            let pkg = Package::load(path)?;
+            let pkg = PackageFile::open(path)?.into_package()?;
             let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             let mut lp = LoadedPackage::new(name, path.clone(), pkg);
-            lp.objects = parse_objects(&lp);
+            lp.objects = parse_objects(&lp, unread);
             Ok(lp)
         });
         let mut slots = Vec::with_capacity(files.len());
@@ -697,21 +698,21 @@ impl Context {
 /// interpreted). `UDominant*LightComponent::Serialize` writes its shadow map
 /// before `Super::Serialize` (an empty array on templates): instances of
 /// those classes carry a 4-byte prefix, class default objects do not.
-fn parse_objects(lp: &LoadedPackage) -> Vec<Option<ParsedObject>> {
+fn parse_objects(lp: &LoadedPackage, unread: &str) -> Vec<Option<ParsedObject>> {
     const DOMINANT: [&str; 2] = ["DominantDirectionalLightComponent", "DominantSpotLightComponent"];
     let n = lp.pkg.exports.len();
     let mut objs: Vec<Option<ParsedObject>> = Vec::with_capacity(n);
     for i in 0..n {
         let e = &lp.pkg.exports[i];
         let cn = lp.pkg.class_name_of(PackageIndex::export(i));
-        if e.serial_size == 0 && e.class.is_null() {
+        if (e.serial_size == 0 && e.class.is_null()) || cn == unread {
             objs.push(None);
             continue;
         }
         let is_cdo = e.object_flags & tempest_upk::flags::rf::CLASS_DEFAULT_OBJECT != 0;
         let native_prefix_len = if !is_cdo && DOMINANT.iter().any(|d| cn.eq_ignore_ascii_case(d)) { 4 } else { 0 };
         let info = ExportInfo { class_name: &cn, object_flags: e.object_flags, is_component: false, native_prefix_len };
-        objs.push(objects::parse_export(&lp.pkg.export_data[i], &lp.pkg, info, lp.layout).ok());
+        objs.push(objects::parse_export(&lp.pkg.export_data.once(i), &lp.pkg, info, lp.layout).ok());
     }
     objs
 }

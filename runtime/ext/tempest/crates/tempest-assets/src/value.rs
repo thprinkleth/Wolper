@@ -190,7 +190,7 @@ impl<'a> Decoder<'a> {
     }
 
     fn none(&self) -> FName {
-        FName::new(self.pkg.find_name("None").unwrap_or(0))
+        self.pkg.none_name()
     }
 
     /// `U*Property::SerializeItem`. `tag_enum`: the enclosing tag says the

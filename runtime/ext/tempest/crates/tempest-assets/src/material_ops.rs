@@ -71,7 +71,6 @@ fn path_hash(path: &str) -> u64 {
 /// size and time; least recently used first out past `SHARED_BUDGET` bytes.
 struct Shared {
     entries: HashMap<PathBuf, SharedEntry>,
-    bytes: usize,
     clock: u64,
 }
 
@@ -80,7 +79,6 @@ struct SharedEntry {
     pkg: std::sync::Arc<Package>,
     layout: Layout,
     paths: std::sync::Arc<std::sync::OnceLock<HashMap<u64, usize>>>,
-    bytes: usize,
     used: u64,
 }
 
@@ -90,7 +88,7 @@ const SHARED_BUDGET: usize = 768 << 20;
 
 fn shared() -> &'static std::sync::Mutex<Shared> {
     static SHARED: std::sync::OnceLock<std::sync::Mutex<Shared>> = std::sync::OnceLock::new();
-    SHARED.get_or_init(|| std::sync::Mutex::new(Shared { entries: HashMap::new(), bytes: 0, clock: 0 }))
+    SHARED.get_or_init(|| std::sync::Mutex::new(Shared { entries: HashMap::new(), clock: 0 }))
 }
 
 /// A package file's contents, from the shared cache when the file is unchanged.
@@ -107,21 +105,20 @@ fn load_shared(path: &Path) -> Option<SharedPackage> {
             }
         }
     }
-    let pkg = std::sync::Arc::new(PackageFile::open(path).ok()?.load().ok()?);
+    let pkg = std::sync::Arc::new(PackageFile::open(path).ok()?.into_package().ok()?);
     let layout = package_layout(&pkg);
     let paths: std::sync::Arc<std::sync::OnceLock<HashMap<u64, usize>>> = Default::default();
-    let bytes: usize = pkg.export_data.iter().map(|d| d.len()).sum::<usize>() + pkg.trailing.len();
     let mut sh = shared().lock().unwrap_or_else(|e| e.into_inner());
     sh.clock += 1;
     let now = sh.clock;
-    if let Some(old) = sh.entries.insert(path.to_path_buf(), SharedEntry { stamp, pkg: pkg.clone(), layout, paths: paths.clone(), bytes, used: now }) {
-        sh.bytes -= old.bytes;
-    }
-    sh.bytes += bytes;
-    while sh.bytes > SHARED_BUDGET && sh.entries.len() > 1 {
+    sh.entries.insert(path.to_path_buf(), SharedEntry { stamp, pkg: pkg.clone(), layout, paths: paths.clone(), used: now });
+    // Their payloads are read as they are looked at, so what each holds is counted anew.
+    let budget = tempest_upk::share::kept_bytes(SHARED_BUDGET);
+    let mut held: usize = sh.entries.values().map(|e| e.pkg.held()).sum();
+    while held > budget && sh.entries.len() > 1 {
         let Some(victim) = sh.entries.iter().filter(|(p, _)| p.as_path() != path).min_by_key(|(_, e)| e.used).map(|(p, _)| p.clone()) else { break };
         if let Some(e) = sh.entries.remove(&victim) {
-            sh.bytes -= e.bytes;
+            held -= e.pkg.held().min(held);
         }
     }
     Some((pkg, layout, paths))
@@ -156,9 +153,7 @@ pub fn file_package(path: &Path) -> Option<std::sync::Arc<Package>> {
 
 /// Empty the shared cache.
 pub fn forget_all_shared() {
-    let mut sh = shared().lock().unwrap_or_else(|e| e.into_inner());
-    sh.entries.clear();
-    sh.bytes = 0;
+    shared().lock().unwrap_or_else(|e| e.into_inner()).entries.clear();
 }
 
 /// Drop a file from the shared cache (it was written).
@@ -167,12 +162,7 @@ pub fn forget_shared(path: &Path) {
     // which may be spelled differently from the one saved to.
     let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()) else { return };
     let mut sh = shared().lock().unwrap_or_else(|e| e.into_inner());
-    let gone: Vec<PathBuf> = sh.entries.keys().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase() == name)).cloned().collect();
-    for p in gone {
-        if let Some(e) = sh.entries.remove(&p) {
-            sh.bytes -= e.bytes;
-        }
-    }
+    sh.entries.retain(|p, _| p.file_name().is_none_or(|n| n.to_string_lossy().to_ascii_lowercase() != name));
 }
 
 /// Packages of a cooked directory, opened on demand for import resolution.
