@@ -52,13 +52,22 @@ namespace {
         std::string_view name;
         std::string_view parent;
         std::string_view standIn;
-        bool numbersOnly = false;
+        // Replaces only numbers with at least this many digits, so the match length beside a match ID stays;
+        // 0 replaces the whole text.
+        std::size_t shortestNumber = 0;
     };
     constexpr std::array kHiddenFields = {
-        HiddenField{"Date", ".History.Row", "<date>"},           HiddenField{"Match", ".History.Row", kMatchIdStandIn},   HiddenField{"CustomerServiceID", ".Overview.", "<playerid>", true},
-        HiddenField{"RankTF", ".RankedProgressComponent.", "-"}, HiddenField{"WinsTF", ".RankedProgressComponent.", "-"}, HiddenField{"LossesTF", ".RankedProgressComponent.", "-"},
-        HiddenField{"TPTF", ".RankedProgressComponent.", "-"},   HiddenField{"TierTF", ".RankedProgressComponent.", "-"}, HiddenField{"RankTF", ".RankProgress.", "-"},
+        HiddenField{"Date", ".History.Row", "<date>"},
+        HiddenField{"Match", ".History.Row", kMatchIdStandIn},
+        HiddenField{"CustomerServiceID", ".Overview.", "<playerid>", 1},
+        HiddenField{"RankTF", ".RankedProgressComponent.", "-"},
+        HiddenField{"WinsTF", ".RankedProgressComponent.", "-"},
+        HiddenField{"LossesTF", ".RankedProgressComponent.", "-"},
+        HiddenField{"TPTF", ".RankedProgressComponent.", "-"},
+        HiddenField{"TierTF", ".RankedProgressComponent.", "-"},
+        HiddenField{"RankTF", ".RankProgress.", "-"},
         HiddenField{"ProgressTF", ".RankProgress.", "-"},
+        HiddenField{"Subtitle", ".UIEndOfMatchLobby.Header.", kMatchIdStandIn, 6},
     };
 
     using SetTextValue_t = bool (*)(void* textField, const char* text, bool html, bool notifyVariable);
@@ -545,14 +554,18 @@ namespace {
                 const std::size_t markup = MarkupLength(text, index);
                 hidden.append(text.substr(index, markup));
                 index += markup;
-            } else if (!field.numbersOnly) {
+            } else if (field.shortestNumber == 0) {
                 if (!standInPut) AppendStandIn(hidden, field.standIn, html);
                 standInPut = true;
                 ++index;
             } else if (IsDigit(text[index])) {
-                AppendStandIn(hidden, field.standIn, html);
+                const std::size_t start = index;
                 while (index < text.size() && IsDigit(text[index]))
                     ++index;
+                if (index - start >= field.shortestNumber)
+                    AppendStandIn(hidden, field.standIn, html);
+                else
+                    hidden.append(text.substr(start, index - start));
             } else
                 hidden.push_back(text[index++]);
         }
