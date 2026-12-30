@@ -112,6 +112,15 @@ namespace LobbyUpdates {
         return details;
     }
 
+    std::vector<int> PlayerIds() {
+        std::lock_guard lock(g_mutex);
+        std::vector<int> playerIds;
+        playerIds.reserve(g_lobby.members.size());
+        for (const auto& [playerId, fields] : g_lobby.members)
+            playerIds.push_back(playerId);
+        return playerIds;
+    }
+
     std::uint64_t LobbyId() {
         std::lock_guard lock(g_mutex);
         return g_lobby.matchId;

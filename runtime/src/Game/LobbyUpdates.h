@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 // Lobby details read from the server's lobby updates, which the game only
 // partly keeps: every member's level, matchmaking rating and party, enemies
@@ -29,6 +30,9 @@ namespace LobbyUpdates {
 
     // The player's entry in the current lobby, kept into its match.
     std::optional<Member> Details(int playerId);
+
+    // Everyone in the current lobby; the game can list them seconds later.
+    std::vector<int> PlayerIds();
 
     // The current lobby's match id, 0 before the first lobby with members.
     std::uint64_t LobbyId();
