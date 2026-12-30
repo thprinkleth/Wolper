@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <utility>
 
 #ifdef _WIN32
@@ -23,6 +24,10 @@ namespace {
     // Open addressing; more slots than a friends list and a party hold together.
     constexpr std::size_t kFriendSlots = 2048;
 
+    constexpr std::size_t kSidePlayers = 5;
+    // NameKeys in the order of their numbers, allies before enemies, 0 where a number is free.
+    using Lineup = std::array<std::uint64_t, kSidePlayers * 2>;
+
     // Modules from older builds read only the fields before shown, so new fields go at the end.
     struct SharedState {
         std::atomic<std::uint32_t> enabled;
@@ -31,6 +36,7 @@ namespace {
         std::atomic<std::uint32_t> shown;
         // NameKeys of friends and party members, 0 in empty slots.
         std::array<std::atomic<std::uint64_t>, kFriendSlots> friends;
+        std::array<std::atomic<std::uint64_t>, std::tuple_size_v<Lineup>> lineup;
     };
 
     SharedState* State() {
@@ -71,6 +77,62 @@ namespace {
             return;
         }
     }
+
+    Lineup CurrentLineup() {
+        Lineup lineup{};
+        if (const SharedState* const state = State()) std::ranges::transform(state->lineup, lineup.begin(), [](const std::atomic<std::uint64_t>& key) { return key.load(std::memory_order_relaxed); });
+        return lineup;
+    }
+
+    std::span<std::uint64_t> Side(Lineup& lineup, const bool ally) {
+        return std::span(lineup).subspan(ally ? 0 : kSidePlayers, kSidePlayers);
+    }
+
+    // The lineup with a number for every one of the players. Those who have one on their side keep it, and the
+    // others take the numbers of whoever is not among the players.
+    Lineup NumberPlayers(Lineup lineup, const std::vector<StreamerMode::LineupPlayer>& players) {
+        std::vector<std::uint64_t> keys;
+        keys.reserve(players.size());
+        for (const StreamerMode::LineupPlayer& player : players)
+            keys.push_back(NameKey(player.name));
+        const auto plays = [&](const std::uint64_t key, const bool ally) {
+            for (std::size_t index = 0; index < keys.size(); ++index) {
+                if (keys[index] == key && players[index].ally == ally) return true;
+            }
+            return false;
+        };
+
+        for (const bool ally : {true, false}) {
+            for (std::uint64_t& key : Side(lineup, ally)) {
+                if (!plays(key, ally) && plays(key, !ally)) key = 0;
+            }
+        }
+        for (std::size_t index = 0; index < keys.size(); ++index) {
+            const bool ally = players[index].ally;
+            const int number = players[index].number;
+            const std::span<std::uint64_t> side = Side(lineup, ally);
+            const auto held = std::ranges::find(side, keys[index]);
+            if (number >= 1 && number <= static_cast<int>(kSidePlayers)) {
+                if (held != side.end()) *held = 0;
+                side[static_cast<std::size_t>(number) - 1] = keys[index];
+            } else if (held == side.end()) {
+                const auto free = std::ranges::find_if(side, [&](const std::uint64_t key) { return !plays(key, ally); });
+                if (free != side.end()) *free = keys[index];
+            }
+        }
+        return lineup;
+    }
+
+    // The stand-in of a player on that side, or an empty text when they have no number there.
+    std::string Numbered(Lineup lineup, const std::uint64_t key, const bool ally) {
+        const std::span<const std::uint64_t> side = Side(lineup, ally);
+        const auto held = std::ranges::find(side, key);
+        if (held == side.end()) return {};
+        return (ally ? "Ally " : "Enemy ") + std::to_string(held - side.begin() + 1);
+    }
+
+    constexpr const char* kLocalStandIn = "You";
+    constexpr const char* kStrangerStandIn = "Player";
 } // namespace
 
 namespace StreamerMode {
@@ -117,6 +179,14 @@ namespace StreamerMode {
             AddFriend(*state, key);
     }
 
+    void SetLineup(const std::vector<LineupPlayer>& players) {
+        SharedState* const state = State();
+        if (!state) return;
+        const Lineup lineup = NumberPlayers(CurrentLineup(), players);
+        for (std::size_t index = 0; index < lineup.size(); ++index)
+            state->lineup[index].store(lineup[index], std::memory_order_relaxed);
+    }
+
     bool HidesName(const std::string_view name, const bool local) {
         const SharedState* const state = State();
         if (!state) return true;
@@ -130,8 +200,24 @@ namespace StreamerMode {
         return Enabled() && HidesName(name, local);
     }
 
+    std::string StandIn(const std::string_view name, const bool local) {
+        if (local || IsLocalName(name)) return kLocalStandIn;
+        const Lineup lineup = CurrentLineup();
+        const std::uint64_t key = NameKey(name);
+        for (const bool ally : {true, false}) {
+            if (std::string numbered = Numbered(lineup, key, ally); !numbered.empty()) return numbered;
+        }
+        return kStrangerStandIn;
+    }
+
     std::string PlayerName(const std::string_view name, const bool local) {
+        return name.empty() || !Hides(name, local) ? std::string(name) : StandIn(name, local);
+    }
+
+    std::string PlayerName(const std::string_view name, const bool local, const bool ally, const std::vector<LineupPlayer>& match) {
         if (name.empty() || !Hides(name, local)) return std::string(name);
-        return local || IsLocalName(name) ? LocalStandIn : OtherStandIn;
+        if (local || IsLocalName(name)) return kLocalStandIn;
+        const std::string numbered = Numbered(NumberPlayers(CurrentLineup(), match), NameKey(name), ally);
+        return numbered.empty() ? kStrangerStandIn : numbered;
     }
 } // namespace StreamerMode

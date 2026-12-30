@@ -16,8 +16,9 @@ namespace {
     // same handler overwrites with a jump.
     constexpr char kOnMessagePattern[] = "48 81 EC C0 00 00 00 48 C7 45 2F FE FF FF FF 48 89 58 08 48 89 70 18 48 89 78 20 48 8B FA 48 8B D9 48 8B 4A 10 45 33 ED 48 8D 35 ? ? ? ? 48 8D 15 ? ? ? ? 48 85 C9 0F 84 ? ? ? ? 90 81 79 18 53 07 00 00";
     constexpr std::ptrdiff_t kOnMessagePatternOffset = 0x10;
+    using IsAllyFn = int (*)(const UUIData_MatchMember* member);
     // UIData_MatchMember's ally test loads the match client global at +0x34.
-    constexpr char kClientGlobalPattern[] = "48 89 5C 24 08 57 48 83 EC 20 48 8B F9 E8 ?? ?? ?? ?? 48 85 C0 74 1D 48 8B C8 E8 ?? ?? ?? ?? 8B D8 85 C0 75 3E 33 C9 8B C1 48 8B 5C 24 30 48 83 C4 20 5F C3 48 8B 05 ?? ?? ?? ?? 48 8B 88 38 01 00 00";
+    constexpr char kIsAllyPattern[] = "48 89 5C 24 08 57 48 83 EC 20 48 8B F9 E8 ?? ?? ?? ?? 48 85 C0 74 1D 48 8B C8 E8 ?? ?? ?? ?? 8B D8 85 C0 75 3E 33 C9 8B C1 48 8B 5C 24 30 48 83 C4 20 5F C3 48 8B 05 ?? ?? ?? ?? 48 8B 88 38 01 00 00";
     constexpr std::size_t kClientGlobalLoadOffset = 0x34;
     // Match client vtable slot 0x30 is the message handler.
     constexpr std::size_t kOnMessageSlot = 0x30 / sizeof(void*);
@@ -30,6 +31,11 @@ namespace {
     // The hooked function itself, which the match client's vtable points at.
     const void* g_onMessageEntry = nullptr;
     std::array<std::atomic<MatchMessages::Listener>, kMaximumListeners> g_listeners{};
+
+    PBYTE IsAllySite() {
+        static const PBYTE site = ModuleScanner::FindPattern(kIsAllyPattern, L"Paladins.exe");
+        return site;
+    }
 
     bool HookedOnMessage(void* client, const std::uint8_t* message) {
         if (message) {
@@ -94,7 +100,7 @@ namespace MatchMessages {
 
     void* Client() {
         static void* const* const slot = [] {
-            const auto site = ModuleScanner::FindPattern(kClientGlobalPattern, L"Paladins.exe");
+            const PBYTE site = IsAllySite();
             return site ? RelativeAddress::ResolveRipRelativeTarget<void* const*>(site + kClientGlobalLoadOffset) : nullptr;
         }();
         ReadableMemory::RegionCache memory;
@@ -110,5 +116,11 @@ namespace MatchMessages {
         void* const* vtable = *static_cast<void* const* const*>(client);
         if (!vtable || !memory.IsReadable(vtable + kOnMessageSlot, sizeof(void*)) || vtable[kOnMessageSlot] != g_onMessageEntry) return nullptr;
         return client;
+    }
+
+    std::optional<bool> IsAlly(const UUIData_MatchMember* member) {
+        // The game's test reads the client without checking it.
+        if (!member || !Client()) return std::nullopt;
+        return reinterpret_cast<IsAllyFn>(IsAllySite())(member) != 0;
     }
 } // namespace MatchMessages

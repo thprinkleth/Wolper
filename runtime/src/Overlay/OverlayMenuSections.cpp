@@ -706,12 +706,12 @@ namespace OverlayMenuSections {
             const ImVec2 hideSize(CardWidth(3), 0.0f);
             UiWidgets::ToggleCard("hideLocal", "My name", overlayState.streamerHideLocal ? "Shows as You" : "Shown", &overlayState.streamerHideLocal, hideSize, DrawStreamerHideIcon, StreamerMe);
             ImGui::SameLine(0.0f, gap);
-            UiWidgets::ToggleCard("hideOthers", "Other players", overlayState.streamerHideOthers ? "Shows as Player" : "Shown", &overlayState.streamerHideOthers, hideSize, DrawStreamerHideIcon, StreamerOthers);
+            UiWidgets::ToggleCard("hideOthers", "Other players", overlayState.streamerHideOthers ? "Shows as Ally 1 or Enemy 1" : "Shown", &overlayState.streamerHideOthers, hideSize, DrawStreamerHideIcon, StreamerOthers);
             ImGui::SameLine(0.0f, gap);
             // Friends are other players, so they show whenever other players do.
             bool hideFriends = overlayState.streamerHideOthers && overlayState.streamerHideFriends;
             ImGui::BeginDisabled(!overlayState.streamerHideOthers);
-            if (UiWidgets::ToggleCard("hideFriends", "Friends and party", hideFriends ? "Shows as Player" : "Shown", &hideFriends, hideSize, DrawStreamerHideIcon, StreamerFriends)) overlayState.streamerHideFriends = hideFriends;
+            if (UiWidgets::ToggleCard("hideFriends", "Friends and party", hideFriends ? "Shows as Ally 1 or Enemy 1" : "Shown", &hideFriends, hideSize, DrawStreamerHideIcon, StreamerFriends)) overlayState.streamerHideFriends = hideFriends;
             ImGui::EndDisabled();
 
             ImGui::Dummy(ImVec2(0.0f, std::round(ImGui::GetFontSize() * 0.3f)));
@@ -744,7 +744,7 @@ namespace OverlayMenuSections {
         UiWidgets::EndSection();
 
         UiWidgets::BeginSection("Streaming");
-        UiWidgets::SwitchRow("Streamer mode", &overlayState.streamerMode, "Hides player names in the game and in Wolper: yours shows as You, everyone else's as Player. Match IDs and dates, player IDs and ranked stats are hidden too.");
+        UiWidgets::SwitchRow("Streamer mode", &overlayState.streamerMode, "Hides player names in the game and in Wolper. Yours shows as You, the others in a match as Ally 1 to 4 and Enemy 1 to 5, and anyone else's as Player. Match IDs and dates, player IDs and ranked stats are hidden too.");
         if (BeginReveal("streamerModeOptions", overlayState.streamerMode)) {
             UiWidgets::BeginBlock();
             StreamerModeCards();

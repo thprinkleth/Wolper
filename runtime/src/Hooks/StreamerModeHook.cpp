@@ -17,6 +17,7 @@
 #include "DetourTransaction.h"
 #include "SDK.hpp"
 #include "src/Game/GameContext.h"
+#include "src/Game/MatchMessages.h"
 #include "src/Platform/DebugLog.h"
 #include "src/Platform/ModuleScanner.h"
 #include "src/State/StreamerMode.h"
@@ -196,7 +197,7 @@ namespace {
         };
         const auto replace = [&](const std::size_t start, const std::string_view folded) {
             const bool local = folded == g_table.localName;
-            if (StreamerMode::HidesName(folded, local)) put(start, folded.size(), local ? StreamerMode::LocalStandIn : StreamerMode::OtherStandIn);
+            if (StreamerMode::HidesName(folded, local)) put(start, folded.size(), StreamerMode::StandIn(folded, local));
         };
         for (std::size_t index = 0; index < text.size();) {
             if (html) {
@@ -323,6 +324,48 @@ namespace {
         StreamerMode::SetFriendNames(names);
     }
 
+    const ATgRepInfo_Player* MatchPlayer(const APlayerReplicationInfo* player) {
+        return player && player->Class == ATgRepInfo_Player::StaticClass() ? static_cast<const ATgRepInfo_Player*>(player) : nullptr;
+    }
+
+    // The number in the "Enemy 3" a lobby shows in place of the member's name, or 0 when it shows the name.
+    int ShownNumber(const UUIData_MatchMember& member) {
+        const std::string shown = member.m_bNameHidden ? FoldedName(member.m_sName) : std::string();
+        return shown.empty() || shown.back() < '0' || shown.back() > '9' ? 0 : shown.back() - '0';
+    }
+
+    // Numbers the players of the match, or outside a match those of its lobby.
+    void ShareLineup(const Lists& lists) {
+        std::vector<StreamerMode::LineupPlayer> players;
+        const auto add = [&players](const FString& text, const bool ally, const int number) {
+            std::string name = FoldedName(text);
+            if (!name.empty()) players.push_back({std::move(name), ally, number});
+        };
+
+        const ATgRepInfo_Player* const local = MatchPlayer(lists.local);
+        const ATgRepInfo_TaskForce* const ownTeam = local && !local->bOnlySpectator ? local->r_TaskForce : nullptr;
+        if (ownTeam && lists.game) {
+            for (std::size_t index = 0; index < lists.game->PRIArray.Num(); ++index) {
+                const ATgRepInfo_Player* const player = MatchPlayer(lists.game->PRIArray[index]);
+                if (!player || player == local || !player->r_TaskForce || player->bOnlySpectator || !GameContext::TakesPart(*player)) continue;
+                add(player->PlayerName, player->r_TaskForce == ownTeam, 0);
+            }
+        } else if (lists.match) {
+            bool hasTeams = false;
+            for (std::size_t index = 0; index < lists.match->MatchMembers.Num(); ++index) {
+                const UUIData_MatchMember* const member = lists.match->MatchMembers[index];
+                if (!member) continue;
+                const bool ally = MatchMessages::IsAlly(member).value_or(false);
+                if (member->pPlayerData && member->pPlayerData->bIsSelf)
+                    hasTeams = ally;
+                else
+                    add(member->pPlayerData ? member->pPlayerData->m_sName : member->m_sName, ally, ShownNumber(*member));
+            }
+            if (!hasTeams) return;
+        }
+        StreamerMode::SetLineup(players);
+    }
+
     void Mix(std::uint64_t& signature, const std::uint64_t value) {
         signature = (signature ^ value) * 1099511628211ull;
     }
@@ -334,7 +377,7 @@ namespace {
         if (count) Mix(signature, reinterpret_cast<std::uintptr_t>(list[count - 1]));
     }
 
-    // Changes when a list gains, loses or replaces someone, or a player in the lobby or match gets a name.
+    // Changes when a list gains, loses or replaces someone, or a player in the lobby or match gets a name or team.
     std::uint64_t ListSignature(const Lists& lists) {
         std::uint64_t signature = 14695981039346656037ull;
         Mix(signature, reinterpret_cast<std::uintptr_t>(lists.local ? lists.local->PlayerName.c_str() : nullptr));
@@ -353,6 +396,8 @@ namespace {
             for (std::size_t index = 0; index < lists.game->PRIArray.Num(); ++index) {
                 const APlayerReplicationInfo* const player = lists.game->PRIArray[index];
                 Mix(signature, reinterpret_cast<std::uintptr_t>(player ? player->PlayerName.c_str() : nullptr));
+                const ATgRepInfo_Player* const inMatch = MatchPlayer(player);
+                Mix(signature, reinterpret_cast<std::uintptr_t>(inMatch ? inMatch->r_TaskForce : nullptr));
             }
         }
         if (lists.chat) {
@@ -367,7 +412,7 @@ namespace {
     }
 
     void RememberMember(const UUIData_MatchMember* member) {
-        if (member && member->m_dwBotId.A == 0) Remember(member->m_sName);
+        if (member && member->m_dwBotId.A == 0 && !member->m_bNameHidden) Remember(member->m_sName);
     }
 
     void RememberReplicated(const APlayerReplicationInfo* player) {
@@ -389,6 +434,7 @@ namespace {
         g_nextRescan = now + kRescanIntervalMs;
 
         if (lists.local) Remember(lists.local->PlayerName, true);
+        if (g_options.hideOthers) ShareLineup(lists);
         if (lists.social && g_options.hideOthers && !g_options.hideFriends) ShareFriendNames(*lists.social);
         if (lists.social) {
             for (const auto* list : SocialLists(*lists.social)) {

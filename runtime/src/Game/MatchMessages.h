@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
+#include "SDK.hpp"
 #include "src/Platform/ReadableMemory.h"
 
 // The game's match client: the native object that talks to the matchmaking
@@ -77,4 +79,8 @@ namespace MatchMessages {
     // The match client while its message handler is the hooked one, else
     // null, so requests only go to the class this module knows.
     void* HookedClient();
+
+    // The lobby's own ally test, or nullopt when it cannot be asked. Everyone is an enemy, the local player
+    // included, while the lobby has no teams. Game thread.
+    std::optional<bool> IsAlly(const UUIData_MatchMember* member);
 } // namespace MatchMessages
