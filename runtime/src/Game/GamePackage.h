@@ -101,7 +101,8 @@ namespace GamePackage {
     };
 
     // A cooked package's tables. A compressed chunk is only read and
-    // decompressed when an export in it is asked for, and then kept.
+    // decompressed when an export in it is asked for, and the last few are
+    // kept. Threads can share one that is open.
     class Package {
     public:
         Package();
@@ -110,8 +111,8 @@ namespace GamePackage {
         ~Package();
 
         bool Open(const std::filesystem::path& path);
-        std::optional<std::vector<std::uint8_t>> Slice(std::size_t offset, std::size_t size);
-        std::optional<std::vector<std::uint8_t>> ExportData(std::size_t index);
+        std::optional<std::vector<std::uint8_t>> Slice(std::size_t offset, std::size_t size) const;
+        std::optional<std::vector<std::uint8_t>> ExportData(std::size_t index) const;
         // "outer.name", following outer exports up to the package.
         [[nodiscard]] std::string ObjectPath(const Export& entry) const;
         // Empty for an index that leads nowhere.
@@ -141,5 +142,6 @@ namespace GamePackage {
     // which tells apart textures of the same name in different groups. Missing
     // textures, textures kept in a texture file cache, and formats other than
     // DXT1, DXT5 and A8R8G8B8 are left out.
+    std::unordered_map<std::string, Image> ReadTextures(const Package& package, std::span<const std::string> names);
     std::unordered_map<std::string, Image> ReadTextures(const std::filesystem::path& path, std::span<const std::string> names);
 } // namespace GamePackage

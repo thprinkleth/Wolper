@@ -4,7 +4,9 @@
 #include <array>
 #include <cctype>
 #include <cstring>
+#include <deque>
 #include <fstream>
+#include <mutex>
 #include <optional>
 #include <string_view>
 
@@ -27,7 +29,10 @@ namespace GamePackage {
         // Appends one LZO1X block of exactly `size` bytes to output.
         bool DecompressLzo(const std::span<const std::uint8_t> source, const std::size_t size, Bytes& output) {
             const std::size_t blockStart = output.size();
-            const std::size_t limit = blockStart + size;
+            output.resize(blockStart + size);
+            std::uint8_t* const start = output.data() + blockStart;
+            std::uint8_t* const end = start + size;
+            std::uint8_t* to = start;
             std::size_t position = 0;
             bool corrupt = false;
 
@@ -47,21 +52,30 @@ namespace GamePackage {
                 return std::size_t{0};
             };
             const auto copyLiterals = [&](const std::size_t count) {
-                if (corrupt || count > source.size() - position || count > limit - output.size()) {
+                if (corrupt || count > source.size() - position || count > static_cast<std::size_t>(end - to)) {
                     corrupt = true;
                     return;
                 }
-                output.insert(output.end(), source.begin() + static_cast<std::ptrdiff_t>(position), source.begin() + static_cast<std::ptrdiff_t>(position + count));
+                std::memcpy(to, source.data() + position, count);
+                to += count;
                 position += count;
             };
             const auto copyMatch = [&](const std::size_t distance, const std::size_t count) {
-                if (corrupt || distance == 0 || distance > output.size() - blockStart || count > limit - output.size()) {
+                if (corrupt || distance == 0 || distance > static_cast<std::size_t>(to - start) || count > static_cast<std::size_t>(end - to)) {
                     corrupt = true;
                     return;
                 }
-                const std::size_t start = output.size() - distance;
-                for (std::size_t index = 0; index < count; ++index)
-                    output.push_back(output[start + index]);
+                const std::uint8_t* const from = to - distance;
+                constexpr std::size_t Step = 8;
+                // Whole steps may write past the match, not past the block. A closer match repeats what it has just written.
+                if (distance >= Step && count + Step <= static_cast<std::size_t>(end - to)) {
+                    for (std::size_t index = 0; index < count; index += Step)
+                        std::memcpy(to + index, from + index, Step);
+                } else {
+                    for (std::size_t index = 0; index < count; ++index)
+                        to[index] = from[index];
+                }
+                to += count;
             };
 
             enum class State {
@@ -117,7 +131,7 @@ namespace GamePackage {
                             const std::size_t low = next();
                             const std::size_t distance = high + (low >> 2) + (next() << 6);
                             // A zero distance marks the end of the block.
-                            if (distance == 0) return !corrupt && output.size() == limit;
+                            if (distance == 0) return !corrupt && to == end;
                             copyMatch(distance + 0x4000, length + 2);
                         } else {
                             copyMatch(1 + (instruction >> 2) + (next() << 2), 2);
@@ -234,6 +248,7 @@ namespace GamePackage {
             // The decompressed bytes [offset, offset + size).
             std::optional<Bytes> Slice(const std::size_t offset, const std::size_t size) {
                 if (size > kMaxReadSize) return std::nullopt;
+                std::scoped_lock lock(mutex_);
                 Bytes slice;
                 slice.reserve(size);
                 std::size_t position = offset;
@@ -260,6 +275,7 @@ namespace GamePackage {
 
         private:
             static constexpr std::size_t kHeaderProbeSize = 64 * 1024;
+            static constexpr std::size_t kMostKept = 16 * 1024 * 1024; // Decompressed, but for one larger chunk.
 
             struct Chunk {
                 std::size_t offset = 0;
@@ -274,7 +290,16 @@ namespace GamePackage {
                 if (!chunk.read) {
                     chunk.read = true;
                     const std::optional<Bytes> compressed = chunk.size <= kMaxReadSize ? ReadAt(chunk.compressedOffset, chunk.compressedSize) : std::nullopt;
-                    if (!compressed || !DecompressChunk(*compressed, 0, chunk.data, mask_) || chunk.data.size() != chunk.size) chunk.data.clear();
+                    if (!compressed || !DecompressChunk(*compressed, 0, chunk.data, mask_) || chunk.data.size() != chunk.size) chunk.data = {};
+                    keptBytes_ += chunk.data.size();
+                    kept_.push_back(&chunk);
+                    while (keptBytes_ > kMostKept && kept_.size() > 1) {
+                        Chunk& oldest = *kept_.front();
+                        kept_.pop_front();
+                        keptBytes_ -= oldest.data.size();
+                        oldest.data = {};
+                        oldest.read = false;
+                    }
                 }
                 return chunk.data.empty() ? nullptr : &chunk.data;
             }
@@ -288,12 +313,15 @@ namespace GamePackage {
                 return bytes;
             }
 
+            std::mutex mutex_; // Over the file and the chunks read of it.
             std::ifstream file_;
             std::uint64_t fileSize_ = 0;
             std::size_t headerSize_ = 0;
             std::uint8_t mask_ = 0;
             Bytes prefix_;
             std::vector<Chunk> chunks_;
+            std::deque<Chunk*> kept_; // Those read, the earliest first.
+            std::size_t keptBytes_ = 0;
         };
     } // namespace
 
@@ -304,11 +332,11 @@ namespace GamePackage {
     Package& Package::operator=(Package&&) noexcept = default;
     Package::~Package() = default;
 
-    std::optional<Bytes> Package::Slice(const std::size_t offset, const std::size_t size) {
+    std::optional<Bytes> Package::Slice(const std::size_t offset, const std::size_t size) const {
         return file_ ? file_->Slice(offset, size) : std::nullopt;
     }
 
-    std::optional<Bytes> Package::ExportData(const std::size_t index) {
+    std::optional<Bytes> Package::ExportData(const std::size_t index) const {
         return index < exports.size() ? Slice(exports[index].offset, exports[index].size) : std::nullopt;
     }
 
@@ -528,7 +556,7 @@ namespace GamePackage {
             return image;
         }
 
-        std::optional<Image> ReadTexture(Package& package, const Export& entry) {
+        std::optional<Image> ReadTexture(const Package& package, const Export& entry) {
             const std::optional<Bytes> data = package.Slice(entry.offset, entry.size);
             if (!data) return std::nullopt;
             Reader reader(*data);
@@ -547,10 +575,13 @@ namespace GamePackage {
     } // namespace
 
     std::unordered_map<std::string, Image> ReadTextures(const std::filesystem::path& path, const std::span<const std::string> names) {
-        std::unordered_map<std::string, Image> textures;
         Package package;
-        if (!package.Open(path)) return textures;
+        if (!package.Open(path)) return {};
+        return ReadTextures(package, names);
+    }
 
+    std::unordered_map<std::string, Image> ReadTextures(const Package& package, const std::span<const std::string> names) {
+        std::unordered_map<std::string, Image> textures;
         for (const Export& entry : package.exports) {
             const bool isTexture = entry.classIndex < 0 && package.ClassName(entry) == "texture2d";
             if (!isTexture) continue;
