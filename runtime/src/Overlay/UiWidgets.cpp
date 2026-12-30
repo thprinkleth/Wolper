@@ -613,6 +613,27 @@ namespace {
         g_hotkeyListeningThisFrame = false;
     }
 
+    // Whether another key on this page is bound to `code`. The page's window is shared, so the keys of every module count.
+    bool SharesKey(const int code) {
+        if (code == 0 || code == InputBinding::Unbound || UiWidgets::ReadingForSearch()) return false;
+        ImGuiStorage& storage = ImGui::GetCurrentWindow()->RootWindow->StateStorage;
+        const ImGuiID id = ImHashData(&code, sizeof(code), ImHashStr("##boundKey"));
+        const ImGuiID frameId = ImHashStr("frame", 0, id);
+        const ImGuiID usesId = ImHashStr("uses", 0, id);
+        const ImGuiID usesBeforeId = ImHashStr("usesBefore", 0, id);
+        const int frame = ImGui::GetFrameCount();
+        const int countedFrame = storage.GetInt(frameId);
+        if (countedFrame != frame) {
+            // The keys further down are not counted yet, so the last frame speaks for them.
+            storage.SetInt(usesBeforeId, countedFrame == frame - 1 ? storage.GetInt(usesId) : 0);
+            storage.SetInt(usesId, 0);
+            storage.SetInt(frameId, frame);
+        }
+        const int uses = storage.GetInt(usesId) + 1;
+        storage.SetInt(usesId, uses);
+        return uses > 1 || storage.GetInt(usesBeforeId) > 1;
+    }
+
     bool IsAnyBindingInputDown() {
         for (int candidate = 1; candidate <= 0xFF; ++candidate) {
             if (candidate != InputBinding::Unbound && InputBinding::IsDown(candidate)) return true;
@@ -1887,7 +1908,9 @@ namespace UiWidgets {
 
         ImFont* font = OverlayMenuTheme::StrongFont();
         const float textWidth = TextWidth(font, FontSize(), text.c_str());
-        const ImU32 textColor = listening ? AccentBrightColor() : Col(value == InputBinding::Unbound ? Palette::TextMuted : Palette::Text);
+        const bool shared = SharesKey(value);
+        const ImU32 textColor = listening ? AccentBrightColor() : Col(value == InputBinding::Unbound ? Palette::TextMuted : shared ? Palette::Warning : Palette::Text);
+        if (shared && hovered) Tooltip("Another action uses this key too");
         draw->PushClipRect(face.Min, face.Max, true);
         draw->AddText(font, FontSize(), Floor(ImVec2((std::max)(face.Min.x + 8.0f, (face.Min.x + face.Max.x - textWidth) * 0.5f), (face.Min.y + face.Max.y - FontSize()) * 0.5f)), textColor, text.c_str());
         draw->PopClipRect();
