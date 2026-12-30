@@ -43,4 +43,10 @@ namespace GameContext {
     // The match's public ID, the one match histories show, from the match server's URL. 0 outside a
     // match. The game's own match data only has its internal ID. Game thread only.
     std::uint32_t PublicMatchId();
+
+    // Gates, siege engines and pets have a player's info of their own. TgRepInfo_Player.IsBot tells them from the players,
+    // AI champions among those.
+    inline bool TakesPart(const ATgRepInfo_Player& player) {
+        return !player.bBot || player.r_bForceNotBot;
+    }
 } // namespace GameContext
