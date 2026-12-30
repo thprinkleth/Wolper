@@ -15,6 +15,7 @@
 #include "src/Overlay/OverlayMenuTheme.h"
 #include "src/Overlay/UiColor.h"
 #include "src/Overlay/UiFeedback.h"
+#include "src/Overlay/UiScale.h"
 #include "src/Overlay/UiWidgets.h"
 #include "src/Runtime/BuildConfig.h"
 #include "src/Runtime/ProductExtension.h"
@@ -108,7 +109,9 @@ namespace {
         return size.x >= zoomed.x - 2.0f && size.y >= zoomed.y - 2.0f;
     }
 
-    void GlideTo(const ImVec2& position, const ImVec2& size, const ImVec2& targetPosition, const ImVec2& targetSize) {
+    void GlideTo(const ImVec2& position, const ImVec2& size, ImVec2 targetPosition, ImVec2 targetSize) {
+        // A place it had before the interface size changed may lie off the screen now.
+        UiScale::FitToScreen(targetPosition, targetSize);
         const float from[4] = {position.x, position.y, size.x, size.y};
         const float to[4] = {targetPosition.x, targetPosition.y, targetSize.x, targetSize.y};
         for (int axis = 0; axis < 4; ++axis) {
@@ -194,8 +197,7 @@ namespace {
     // The place saved in imgui.ini can lie off a smaller screen than the one
     // it was saved on, and ImGui keeps only a sliver of a window on screen, so
     // the menu opens wholly on screen. Call before its Begin.
-    void KeepMenuOnScreen(const ImVec2& display) {
-        if (display.x <= 32.0f || display.y <= 32.0f) return;
+    void KeepMenuOnScreen() {
         ImVec2 position;
         ImVec2 size;
         if (const ImGuiWindow* window = ImGui::FindWindowByName(BuildConfig::MenuWindowId)) {
@@ -208,11 +210,9 @@ namespace {
             return;
         }
         if (size.x <= 0.0f || size.y <= 0.0f) return;
-        const ImVec2 fitted((std::min)(size.x, display.x - 32.0f), (std::min)(size.y, display.y - 32.0f));
-        const ImVec2 placed(std::clamp(position.x, 0.0f, display.x - fitted.x), std::clamp(position.y, 0.0f, display.y - fitted.y));
-        if (fitted.x == size.x && fitted.y == size.y && placed.x == position.x && placed.y == position.y) return;
-        ImGui::SetNextWindowPos(placed);
-        ImGui::SetNextWindowSize(fitted);
+        UiScale::FitToScreen(position, size);
+        ImGui::SetNextWindowPos(position);
+        ImGui::SetNextWindowSize(size);
     }
 
     // The Wolper mark and name at the left of the toolbar.
@@ -428,7 +428,7 @@ namespace {
         ImGui::SetNextWindowSize(DefaultMenuSize(displaySize), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSizeConstraints(minimumSize, ImVec2(10000.0f, 10000.0f));
         ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
-        if (opening) KeepMenuOnScreen(displaySize);
+        if (opening) KeepMenuOnScreen();
         ApplyZoomGlide();
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));

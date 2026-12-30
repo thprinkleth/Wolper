@@ -1,6 +1,9 @@
 #include "UiScale.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <utility>
 
 #include "ext/imgui/imgui.h"
 #include "ext/imgui/imgui_internal.h"
@@ -20,10 +23,21 @@ namespace {
         ImGuiID window = 0;
         ImVec2 position;
         ImVec2 velocity;
+        // The size it has, and the one it goes back to once the screen has room for it again.
+        ImVec2 size;
+        ImVec2 sizeVelocity;
+        ImVec2 wantedSize;
         bool settling = false;
+        bool justZoomed = false;
     };
 
     Zoom g_zoom;
+
+    // A window's smallest size can depend on the screen's size in interface
+    // units, so the first frame after a zoom may have grown it.
+    void TakeSmallestSize(const ImGuiWindow& window) {
+        if (std::exchange(g_zoom.justZoomed, false)) g_zoom.size = window.SizeFull;
+    }
 
     void ZoomAboutPointer(ImGuiContext& context, const float from, const float to) {
         ImGuiIO& io = context.IO;
@@ -41,40 +55,50 @@ namespace {
         ImGuiWindow* window = context.ActiveIdWindow ? context.ActiveIdWindow : context.HoveredWindow;
         if (!window) return;
         window = window->RootWindow;
-        if (g_zoom.window != window->ID || ImTrunc(g_zoom.position) != window->Pos) g_zoom = {window->ID, window->Pos};
+        if (g_zoom.window != window->ID) g_zoom = {window->ID};
+        TakeSmallestSize(*window);
+        if (ImTrunc(g_zoom.position) != window->Pos) g_zoom.position = window->Pos;
+        if (ImTrunc(g_zoom.size) != window->SizeFull) g_zoom.size = g_zoom.wantedSize = window->SizeFull;
         g_zoom.position += pointer * (1.0f / to - 1.0f / from);
-        g_zoom.velocity = ImVec2(0.0f, 0.0f);
-        g_zoom.settling = true;
+        g_zoom.velocity = g_zoom.sizeVelocity = ImVec2(0.0f, 0.0f);
+        g_zoom.settling = g_zoom.justZoomed = true;
         window->Pos = g_zoom.position;
     }
 
+    // Moves `value` a step towards `target`. Returns whether it has arrived.
+    bool SpringTowards(ImVec2& value, ImVec2& velocity, const ImVec2& target) {
+        bool arrived = OverlayMenuTheme::ReduceMotion();
+        if (!arrived) {
+            OverlayMenuTheme::Spring(value.x, velocity.x, target.x, 0.32f);
+            OverlayMenuTheme::Spring(value.y, velocity.y, target.y, 0.32f);
+            arrived = ImLengthSqr(target - value) < 0.25f && ImLengthSqr(velocity) < 16.0f;
+        }
+        if (arrived) value = target;
+        return arrived;
+    }
+
     // Once the size stops changing and nothing in the zoomed window is held,
-    // a window that sticks out past the screen slides back: wholly onto it
-    // when it fits, otherwise to its top-left corner, so the toolbar stays
-    // in reach.
+    // a window that sticks out past the screen slides back onto it and
+    // shrinks as far as it has to, so its edges stay in reach.
     void SettleOnScreen(ImGuiContext& context) {
         if (!g_zoom.settling) return;
         ImGuiWindow* window = ImGui::FindWindowByID(g_zoom.window);
-        // Moved by the user, or gone.
-        if (!window || ImTrunc(g_zoom.position) != window->Pos) {
+        if (window) TakeSmallestSize(*window);
+        // Moved or resized by the user, or gone.
+        if (!window || ImTrunc(g_zoom.position) != window->Pos || ImTrunc(g_zoom.size) != window->SizeFull) {
             g_zoom.settling = false;
             return;
         }
         if (context.ActiveIdWindow && context.ActiveIdWindow->RootWindow == window) return;
 
-        const ImVec2 display = context.IO.DisplaySize;
-        const ImVec2 target(ImClamp(g_zoom.position.x, 0.0f, ImMax(0.0f, display.x - window->Size.x)), ImClamp(g_zoom.position.y, 0.0f, ImMax(0.0f, display.y - window->Size.y)));
-        bool settled = OverlayMenuTheme::ReduceMotion();
-        if (!settled) {
-            OverlayMenuTheme::Spring(g_zoom.position.x, g_zoom.velocity.x, target.x, 0.32f);
-            OverlayMenuTheme::Spring(g_zoom.position.y, g_zoom.velocity.y, target.y, 0.32f);
-            settled = ImLengthSqr(target - g_zoom.position) < 0.25f && ImLengthSqr(g_zoom.velocity) < 16.0f;
-        }
-        if (settled) {
-            g_zoom.position = target;
-            g_zoom.settling = false;
-        }
+        ImVec2 position = g_zoom.position;
+        ImVec2 size = g_zoom.wantedSize;
+        UiScale::FitToScreen(position, size);
+        const bool placed = SpringTowards(g_zoom.position, g_zoom.velocity, position);
+        const bool sized = SpringTowards(g_zoom.size, g_zoom.sizeVelocity, size);
+        g_zoom.settling = !placed || !sized;
         window->Pos = g_zoom.position;
+        ImGui::SetWindowSize(window, g_zoom.size);
     }
 } // namespace
 
@@ -88,6 +112,20 @@ namespace UiScale {
 
     float Current() {
         return Clamp(overlayState.uiScale);
+    }
+
+    void FitToScreen(ImVec2& position, ImVec2& size) {
+        constexpr float Margin = 16.0f;
+        const ImVec2 display = ImGui::GetIO().DisplaySize;
+        for (std::size_t axis = 0; axis < 2; ++axis) {
+            const float room = display[axis] - Margin * 2.0f;
+            if (size[axis] > room) {
+                size[axis] = (std::max)(1.0f, room);
+                position[axis] = Margin;
+            } else {
+                position[axis] = std::clamp(position[axis], 0.0f, display[axis] - size[axis]);
+            }
+        }
     }
 
     void ApplyToFrame() {

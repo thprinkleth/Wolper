@@ -11,6 +11,9 @@ namespace UiScale {
 
     float Current();
 
+    // Moves a window's rectangle onto the screen. Where it is too long, it shrinks to leave a margin on both sides.
+    void FitToScreen(ImVec2& position, ImVec2& size);
+
     // Call before ImGui::NewFrame. A change of size zooms the window in use
     // about the pointer, so the control under the pointer stays under it.
     void ApplyToFrame();
