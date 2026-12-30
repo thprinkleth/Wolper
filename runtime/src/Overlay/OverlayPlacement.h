@@ -25,7 +25,8 @@ namespace OverlayPlacement {
     };
 
     // One panel being dragged while the menu is closed. A move starts from
-    // the menu and ends with Done, Cancel, or the menu opening again.
+    // the menu and ends with Done or Escape, Cancel, or the menu opening
+    // again. The caller keeps Escape from the game while a move is active.
     class Mover {
     public:
         // The caller closes the menu.

@@ -119,7 +119,8 @@ namespace OverlayPlacement {
             }
             if (UiWidgets::Button("Cancel")) end = MoveEnd::Cancelled;
             ImGui::SameLine();
-            if (UiWidgets::Button("Done", ImVec2(0.0f, 0.0f), UiWidgets::ButtonKind::Primary)) end = MoveEnd::Done;
+            if (UiWidgets::Button("Done", ImVec2(0.0f, 0.0f), UiWidgets::ButtonKind::Primary) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) end = MoveEnd::Done;
+            ImGui::SetItemTooltip("Escape");
             barSize_ = ImGui::GetWindowSize();
         }
         ImGui::End();
