@@ -208,6 +208,8 @@ namespace UiWidgets {
     bool SliderRow(const char* strId, const char* label, float* value, float minimum, float maximum, const char* valueFormat, const char* help = nullptr);
     // Writes the text a slider shows for `value`.
     using SliderTextFn = void (*)(float value, char* buffer, std::size_t size);
+    // Shows 0.5 as "50%".
+    void PercentText(float value, char* buffer, std::size_t size);
     bool SliderRow(const char* strId, const char* label, float* value, float minimum, float maximum, SliderTextFn valueText, const char* help = nullptr);
     bool SegmentedRow(const char* strId, const char* label, const char* const* labels, int count, int* selected, const char* help = nullptr);
     bool SegmentedRow(const char* strId, const char* label, const Segment* segments, int count, int* selected, const char* help = nullptr);

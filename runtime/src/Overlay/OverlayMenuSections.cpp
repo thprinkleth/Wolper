@@ -497,7 +497,7 @@ namespace OverlayMenuSections {
         // The size follows the slider as it moves; the menu zooms about the
         // pointer, so the knob stays under it.
         if (BeginReveal("uiScaleCustom", chosen == custom)) {
-            UiWidgets::SliderRow("uiScale", "Custom size", &overlayState.uiScale, UiScale::kMinimum, UiScale::kMaximum, "%.2fx");
+            UiWidgets::SliderRow("uiScale", "Custom size", &overlayState.uiScale, UiScale::kMinimum, UiScale::kMaximum, UiWidgets::PercentText);
             EndReveal();
         }
     }

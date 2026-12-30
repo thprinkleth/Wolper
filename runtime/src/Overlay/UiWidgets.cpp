@@ -2331,6 +2331,10 @@ namespace UiWidgets {
         return DrawSliderRow(strId, label, value, minimum, maximum, valueText, help);
     }
 
+    void PercentText(const float value, char* buffer, const std::size_t size) {
+        std::snprintf(buffer, size, "%.0f%%", value * 100.0f);
+    }
+
     bool SegmentedRow(const char* strId, const char* label, const Segment* segments, const int count, int* selected, const char* help) {
         if (!label || !segments || count <= 0) return false;
         ImGui::PushID(strId);
