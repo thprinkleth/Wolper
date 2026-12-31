@@ -20,6 +20,9 @@
 #include "src/Overlay/UiScale.h"
 #include "src/State/OverlayState.h"
 
+// KeptPipelines.js
+extern "C" void wolper_keep_pipelines(WGPUDevice device);
+
 namespace Web {
     namespace {
         constexpr const char* Canvas = "#canvas";
@@ -254,6 +257,7 @@ namespace Web {
             }
             host.device = device;
             host.queue = wgpuDeviceGetQueue(device);
+            wolper_keep_pipelines(device);
             Start();
         }
 

@@ -67,8 +67,10 @@ add_library(WolperWebRuntime STATIC
 target_include_directories(WolperWebRuntime PUBLIC "${WOLPER_RUNTIME_ROOT}")
 target_compile_definitions(WolperWebRuntime PUBLIC NOMINMAX)
 target_link_libraries(WolperWebRuntime PUBLIC WolperWebImGui)
-# The menu's faces (WebHost.cpp).
-target_link_options(WolperWebRuntime PUBLIC "--embed-file=${WOLPER_RUNTIME_ROOT}/ext/fonts/selawik@/fonts")
+# The menu's faces and the pipelines kept between visits (WebHost.cpp).
+target_link_options(WolperWebRuntime PUBLIC
+    "--embed-file=${WOLPER_RUNTIME_ROOT}/ext/fonts/selawik@/fonts"
+    "--js-library=${WOLPER_RUNTIME_ROOT}/src/Web/KeptPipelines.js")
 
 # Tempest's game-file reader (src/Game/upk) as the browser's own module: a worker with its own memory, which
 # UpkToolWeb.cpp reaches through reader-host.js. Cargo needs a nightly toolchain with rust-src, as threads in
@@ -204,6 +206,7 @@ function(wolper_add_web_viewer)
     target_link_options(${ARG_TARGET} PRIVATE
         -sWASMFS -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=4GB -sPTHREAD_POOL_SIZE=16 -sSTACK_SIZE=4MB -sMALLOC=mimalloc
         -sENVIRONMENT=web,worker -sEXPORTED_RUNTIME_METHODS=ccall,cwrap ${ARG_LINK_OPTIONS})
+    set_property(TARGET ${ARG_TARGET} APPEND PROPERTY LINK_DEPENDS "${WOLPER_RUNTIME_ROOT}/src/Web/KeptPipelines.js")
     if(ARG_READER)
         add_dependencies(${ARG_TARGET} WolperWebReader)
         add_custom_command(TARGET ${ARG_TARGET} POST_BUILD
