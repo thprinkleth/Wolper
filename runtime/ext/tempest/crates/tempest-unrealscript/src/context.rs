@@ -700,19 +700,20 @@ impl Context {
 /// those classes carry a 4-byte prefix, class default objects do not.
 fn parse_objects(lp: &LoadedPackage, unread: &str) -> Vec<Option<ParsedObject>> {
     const DOMINANT: [&str; 2] = ["DominantDirectionalLightComponent", "DominantSpotLightComponent"];
-    let n = lp.pkg.exports.len();
-    let mut objs: Vec<Option<ParsedObject>> = Vec::with_capacity(n);
-    for i in 0..n {
+    const TOGETHER: usize = 4096;
+    let parse = |i: usize| {
         let e = &lp.pkg.exports[i];
         let cn = lp.pkg.class_name_of(PackageIndex::export(i));
         if (e.serial_size == 0 && e.class.is_null()) || cn == unread {
-            objs.push(None);
-            continue;
+            return None;
         }
         let is_cdo = e.object_flags & tempest_upk::flags::rf::CLASS_DEFAULT_OBJECT != 0;
         let native_prefix_len = if !is_cdo && DOMINANT.iter().any(|d| cn.eq_ignore_ascii_case(d)) { 4 } else { 0 };
         let info = ExportInfo { class_name: &cn, object_flags: e.object_flags, is_component: false, native_prefix_len };
-        objs.push(objects::parse_export(&lp.pkg.export_data.once(i), &lp.pkg, info, lp.layout).ok());
-    }
-    objs
+        objects::parse_export(&lp.pkg.export_data.once(i), &lp.pkg, info, lp.layout).ok()
+    };
+    // One package, TgGame, holds most of the game's script: its exports are spread over the cores too.
+    let n = lp.pkg.exports.len();
+    let runs: Vec<usize> = (0..n).step_by(TOGETHER).collect();
+    crate::par::map(&runs, |&from| (from..n.min(from + TOGETHER)).map(parse).collect::<Vec<_>>()).into_iter().flatten().collect()
 }

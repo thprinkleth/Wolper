@@ -106,9 +106,10 @@ set_target_properties(WolperWebReader PROPERTIES
     SUFFIX ".js"
     RUNTIME_OUTPUT_DIRECTORY "${WOLPER_WEB_READER_DIR}")
 target_include_directories(WolperWebReader PRIVATE "${WOLPER_RUNTIME_ROOT}" "${EMSCRIPTEN_ROOT_PATH}/system/lib/wasmfs")
-# The reader catches its own panics, so its Rust code unwinds with wasm exceptions.
+# The reader catches its own panics, so its Rust code unwinds with wasm exceptions. mimalloc: its threads parse side
+# by side, and spent more time waiting for the default allocator's one lock than working.
 target_compile_options(WolperWebReader PRIVATE -fwasm-exceptions)
-target_link_options(WolperWebReader PRIVATE -fwasm-exceptions
+target_link_options(WolperWebReader PRIVATE -fwasm-exceptions -sMALLOC=mimalloc
     -sWASMFS -sPROXY_TO_PTHREAD -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=4GB -sINITIAL_MEMORY=64MB -sSTACK_SIZE=16MB
     -sDEFAULT_PTHREAD_STACK_SIZE=4MB -sENVIRONMENT=worker -sEXPORTED_FUNCTIONS=_main,_reader_mailbox
     "--js-library=${WOLPER_RUNTIME_ROOT}/src/Game/upk/web/GameFolder.js"
@@ -118,14 +119,17 @@ set_property(TARGET WolperWebReader APPEND PROPERTY LINK_DEPENDS
     "${WOLPER_RUNTIME_ROOT}/src/Game/upk/web/GameFolder.js"
     "${WOLPER_RUNTIME_ROOT}/src/Game/upk/web/reader-cores.js"
     "${WOLPER_RUNTIME_ROOT}/src/Game/upk/web/reader-post.js")
-add_custom_command(TARGET WolperWebReader POST_BUILD
+# Beside the reader and the viewers that use it, on every build, as an edit of these alone links nothing.
+add_custom_target(WolperWebReaderFiles ALL
     COMMAND "${CMAKE_COMMAND}" -E copy
         "${WOLPER_RUNTIME_ROOT}/src/Game/upk/web/reader-host.js"
         "${WOLPER_RUNTIME_ROOT}/src/Game/upk/web/game-folder-page.js"
         "${WOLPER_RUNTIME_ROOT}/src/Game/upk/web/game-folder-keeper.js"
+        "${WOLPER_RUNTIME_ROOT}/src/Game/upk/web/game-folder-copy.js"
         "${WOLPER_RUNTIME_ROOT}/src/Game/upk/web/game-folder-hold.js"
         "${WOLPER_WEB_READER_DIR}"
     VERBATIM)
+add_dependencies(WolperWebReaderFiles WolperWebReader)
 
 # Direct3D 11 over WebGPU (src/Web/D3D11), so renderers shared with the Windows build run unchanged: its headers
 # stand in for the Windows SDK's on the include path of whatever links it. WolperWebHlsl is D3DCompile and the DXBC
@@ -208,10 +212,11 @@ function(wolper_add_web_viewer)
         -sENVIRONMENT=web,worker -sEXPORTED_RUNTIME_METHODS=ccall,cwrap ${ARG_LINK_OPTIONS})
     set_property(TARGET ${ARG_TARGET} APPEND PROPERTY LINK_DEPENDS "${WOLPER_RUNTIME_ROOT}/src/Web/KeptPipelines.js")
     if(ARG_READER)
-        add_dependencies(${ARG_TARGET} WolperWebReader)
-        add_custom_command(TARGET ${ARG_TARGET} POST_BUILD
+        set_property(TARGET ${ARG_TARGET} APPEND PROPERTY LINK_DEPENDS "${WOLPER_RUNTIME_ROOT}/src/Game/upk/web/GameFolder.js")
+        add_custom_target(${ARG_TARGET}Reader ALL
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${WOLPER_WEB_READER_DIR}" "${CMAKE_BINARY_DIR}/bin/web/${ARG_OUTPUT}"
             VERBATIM)
+        add_dependencies(${ARG_TARGET}Reader WolperWebReaderFiles)
     endif()
     # The product's page and scripts (its web/ folder) go beside the viewer, on every build, as a page edit alone
     # rebuilds nothing.

@@ -21,6 +21,18 @@ use crate::payloads::Payloads;
 /// A chunk's expansion, computed at most once.
 type ChunkCache = OnceLock<std::result::Result<Vec<u8>, Error>>;
 
+/// The blocks a chunk is compressed in, each expanding to `size` bytes but the last.
+struct Blocks {
+    size: usize,
+    places: Vec<Block>,
+}
+
+struct Block {
+    offset: usize,
+    stored: usize,
+    size: usize,
+}
+
 pub struct PackageFile {
     path: PathBuf,
     image: Image,
@@ -28,6 +40,8 @@ pub struct PackageFile {
     tables: Package,
     /// Chunks sorted by uncompressed offset, each with its expansion cache.
     chunks: Vec<(CompressedChunk, ChunkCache)>,
+    /// Where each chunk's blocks lie, read once: in the browser every read of the file is a trip to another thread.
+    blocks: Vec<OnceLock<Result<Blocks>>>,
     /// The blocks `read_copy` expanded last, by chunk and block, the latest at the end.
     recent: Mutex<Vec<((usize, usize), Arc<Vec<u8>>)>>,
     obscured: bool,
@@ -52,12 +66,13 @@ impl PackageFile {
             path,
             image,
             tables: Package::default(),
+            blocks: chunks.iter().map(|_| OnceLock::new()).collect(),
             chunks: chunks.into_iter().map(|c| (c, OnceLock::new())).collect(),
             recent: Mutex::default(),
             obscured,
         };
         let header_len = summary.total_header_size.max(0) as usize;
-        let header = pf.read_range(0, header_len)?;
+        let header = pf.read_copy(0, header_len)?;
         let mut tables = Package::parse_header(&header, summary)?;
         tables.was_compressed = !pf.chunks.is_empty();
         pf.tables = tables;
@@ -181,44 +196,52 @@ impl PackageFile {
     /// The expanded block of chunk `ci` that holds its byte `pos`, and where in the block that is.
     fn block_at(&self, ci: usize, pos: usize) -> Result<(Arc<Vec<u8>>, usize)> {
         const RECENT: usize = 16;
-        // The layout `read_compressed_chunk` reads.
+        let blocks = self.blocks[ci].get_or_init(|| self.blocks_of(ci)).as_ref().map_err(Clone::clone)?;
+        let bi = pos / blocks.size;
+        let place = blocks.places.get(bi).ok_or_else(|| Error::Compression(format!("chunk {ci} has no byte {pos}")))?;
+        let recent = || self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        {
+            let mut recent = recent();
+            if let Some(at) = recent.iter().position(|(which, _)| *which == (ci, bi)) {
+                let hit = recent.remove(at);
+                let block = hit.1.clone();
+                recent.push(hit);
+                return Ok((block, pos % blocks.size));
+            }
+        }
+        let mut bytes = self.raw(place.offset, place.offset + place.stored)?;
+        if self.obscured {
+            bytes.to_mut().iter_mut().for_each(|b| *b ^= compression::OBSCURE_KEY);
+        }
+        let block = Arc::new(crate::lzo::decompress(&bytes, place.size)?);
+        let mut recent = recent();
+        if recent.len() >= RECENT {
+            recent.remove(0);
+        }
+        recent.push(((ci, bi), block.clone()));
+        Ok((block, pos % blocks.size))
+    }
+
+    /// Where the blocks of chunk `ci` lie: the layout `read_compressed_chunk` reads.
+    fn blocks_of(&self, ci: usize) -> Result<Blocks> {
         const HEADER: usize = 16;
         let start = self.chunks[ci].0.compressed_offset.max(0) as usize;
         let header = self.raw(start, start + HEADER)?;
         let mut r = Reader::new(&header);
         let _tag = r.u32()?;
-        let block_size = (r.u32()? as usize).max(1);
+        let size = (r.u32()? as usize).max(1);
         let _compressed = r.u32()?;
-        let blocks = (r.u32()? as usize).div_ceil(block_size);
-        let bi = pos / block_size;
-        if bi >= blocks {
-            return Err(Error::Compression(format!("chunk {ci} has no byte {pos}")));
-        }
-        let mut recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(at) = recent.iter().position(|(which, _)| *which == (ci, bi)) {
-            let hit = recent.remove(at);
-            let block = hit.1.clone();
-            recent.push(hit);
-            return Ok((block, pos % block_size));
-        }
-        let sizes = self.raw(start + HEADER, start + HEADER + 8 * (bi + 1))?;
+        let count = (r.u32()? as usize).div_ceil(size);
+        let sizes = self.raw(start + HEADER, start + HEADER + 8 * count)?;
         let mut r = Reader::new(&sizes);
-        let mut from = start + HEADER + 8 * blocks;
-        for _ in 0..bi {
-            from += r.u32()? as usize;
-            r.u32()?;
+        let mut offset = start + HEADER + 8 * count;
+        let mut places = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (stored, size) = (r.u32()? as usize, r.u32()? as usize);
+            places.push(Block { offset, stored, size });
+            offset += stored;
         }
-        let (stored, size) = (r.u32()? as usize, r.u32()? as usize);
-        let mut bytes = self.raw(from, from + stored)?;
-        if self.obscured {
-            bytes.to_mut().iter_mut().for_each(|b| *b ^= compression::OBSCURE_KEY);
-        }
-        let block = Arc::new(crate::lzo::decompress(&bytes, size)?);
-        if recent.len() == RECENT {
-            recent.remove(0);
-        }
-        recent.push(((ci, bi), block.clone()));
-        Ok((block, pos % block_size))
+        Ok(Blocks { size, places })
     }
 
     /// The package with each payload read when it is first looked at.

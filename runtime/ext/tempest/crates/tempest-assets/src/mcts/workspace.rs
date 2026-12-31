@@ -12,6 +12,7 @@ use tempest_upk::io::{Error, Result};
 use super::doc::{full_row, Doc, RowPath};
 use super::{Kind, Tokens, Value};
 
+#[derive(Clone)]
 pub struct Workspace {
     pub dir: PathBuf,
     pub tokens: Tokens,

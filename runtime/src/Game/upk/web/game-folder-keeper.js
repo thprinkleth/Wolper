@@ -15,14 +15,14 @@ self.onmessage = async (event) => {
       if (access.write(new Uint8Array(run), {at}) !== run.byteLength) throw new DOMException('Storage full', 'QuotaExceededError');
       at += run.byteLength;
     }
-    access.flush();
+    // Not flushed: that waits for the disk, at times for seconds, and holds up every segment after it. A power cut
+    // meanwhile leaves the file without its end mark (GameFolder.js).
     access.close();
     access = null;
 
     // After its blocks: a segment without its .idx is unfinished and never read.
     const indexAccess = await (await folder.getFileHandle(stem + '.idx', {create: true})).createSyncAccessHandle();
     indexAccess.write(new TextEncoder().encode(JSON.stringify(index)), {at: 0});
-    indexAccess.flush();
     indexAccess.close();
     self.postMessage({stem, kept: true});
   } catch (error) {

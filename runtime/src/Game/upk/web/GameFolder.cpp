@@ -17,6 +17,7 @@
 #include "backend.h"
 #include "paths.h"
 #include "proxied_async_js_impl_backend.h"
+#include "virtual.h"
 #include "wasmfs.h"
 
 extern "C" void _game_folder_setup_js(wasmfs::backend_t backend);
@@ -30,8 +31,18 @@ namespace {
             return path_;
         }
 
+        void SetSize(off_t size) {
+            size_ = size;
+        }
+
     private:
+        // As the folder's listing has it: asking the proxy thread would be a trip there for every open and stat.
+        off_t getSize() override {
+            return size_;
+        }
+
         std::string path_;
+        off_t size_ = 0;
     };
 
     class GameDirectory : public wasmfs::MemoryDirectory {
@@ -112,11 +123,12 @@ int game_folder_mount(const char* at) {
         if (made < 0) continue;
         close(made);
         ++files;
-        // The file's own time, not the mount's: the reader keeps its package index across visits by size and time.
-        const auto timeTab = line.find('\t', tab + 1);
-        if (timeTab == std::string::npos) continue;
         auto parsed = wasmfs::path::parseFile(full);
-        if (!parsed.getError()) parsed.getFile()->locked().setMTime(std::strtod(line.c_str() + timeTab + 1, nullptr));
+        if (parsed.getError()) continue;
+        auto file = parsed.getFile();
+        std::static_pointer_cast<GameFile>(wasmfs::devirtualize(file))->SetSize(static_cast<off_t>(std::strtod(line.c_str() + tab + 1, nullptr)));
+        // The file's own time, not the mount's: the reader keeps its package index across visits by size and time.
+        if (const auto timeTab = line.find('\t', tab + 1); timeTab != std::string::npos) file->locked().setMTime(std::strtod(line.c_str() + timeTab + 1, nullptr));
     }
     return files;
 }

@@ -29,11 +29,18 @@ mod placement {
 
 include!(concat!(env!("OUT_DIR"), "/stamp.rs"));
 
-// As in Tempest's upk: faster than the system heap for these parsers, and `mi_collect` returns what a closed
-// reader held. The browser's reader frees its memory by ending its worker.
+// As in Tempest's upk: faster than the system heap for these parsers. The browser's reader is linked with emscripten's
+// own (WolperWeb.cmake).
 #[cfg(windows)]
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+/// Returns what was freed to the system. The browser's reader does so by ending its worker.
+fn release_memory() {
+    // SAFETY: no arguments to uphold.
+    #[cfg(windows)]
+    unsafe { libmimalloc_sys::mi_collect(true) };
+}
 
 /// Hands the caller one part of an answer, or an event.
 pub type Receive = unsafe extern "C" fn(context: *mut c_void, part: u32, data: *const u8, size: usize);
@@ -164,8 +171,7 @@ pub unsafe extern "C" fn wolper_upk_call(reader: *mut Reader, method: *const u8,
                 sink.give(PAYLOAD, &payload);
             }
             if large && tempest_upk::share::limited() {
-                // SAFETY: no arguments to uphold.
-                unsafe { libmimalloc_sys::mi_collect(true) };
+                release_memory();
             }
         }
         Ok(Err(error)) => sink.give(ERROR, error.as_bytes()),
@@ -186,8 +192,7 @@ pub unsafe extern "C" fn wolper_upk_close(reader: *mut Reader) {
     let _ = catch_unwind(AssertUnwindSafe(move || {
         let _ = reader.server.call_read_bin("workspace.trim", &J::Object(Default::default()));
         drop(reader);
-        // SAFETY: no arguments to uphold.
-        unsafe { libmimalloc_sys::mi_collect(true) };
+        release_memory();
     }));
 }
 
@@ -259,8 +264,7 @@ pub unsafe extern "C" fn wolper_upk_tables_close(tables: *mut Workspace) {
     let tables = Box::from_raw(tables);
     let _ = catch_unwind(AssertUnwindSafe(move || {
         drop(tables);
-        // SAFETY: no arguments to uphold.
-        unsafe { libmimalloc_sys::mi_collect(true) };
+        release_memory();
     }));
 }
 

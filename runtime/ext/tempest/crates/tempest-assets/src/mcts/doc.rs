@@ -16,6 +16,7 @@ use super::{num_parse, parse_obscured, row_json, value_from_json, value_json, wr
 /// A row set inside a document: field tokens and row indices from the root.
 pub type RowPath = Vec<(u16, usize)>;
 
+#[derive(Clone)]
 enum Undo {
     Set { path: RowPath, old: Row },
     Insert { path: RowPath },
@@ -23,6 +24,7 @@ enum Undo {
     Header { old: Row },
 }
 
+#[derive(Clone)]
 pub struct Doc {
     pub path: PathBuf,
     pub marshal: Marshal,

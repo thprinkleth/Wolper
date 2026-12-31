@@ -15,12 +15,12 @@
 namespace UpkTool {
     // A few readers that answer calls side by side, each reached through a `Transport` of its own.
     //
-    // A reader answers one call at a time, so the calls are spread over a few, each with memory of its own. Calls that
-    // only convert what a package holds, most of a first visit's reading, go to whichever reader is free, the first
-    // last: the lookups in the tables and the search index, thousands of short calls the picture and the next
-    // conversions wait on, waited behind conversions there for seconds at a time. Lookups go to the first reader while
-    // it is free, else to any open one (every reader loads the tables and the index as it opens). Every other call
-    // goes to the first reader, so what those leave in a reader (an open package, a movie) is in one place.
+    // A reader answers one call at a time, so the calls are spread over a few, which share the opened folder with its
+    // tables and search index. Calls that only convert what a package holds, most of a first visit's reading, go to
+    // whichever reader is free, the first last: the lookups in the tables and the index, thousands of short calls the
+    // picture and the next conversions wait on, waited behind conversions there for seconds at a time. Lookups go to
+    // the first reader while it is free, else to any other. Every other call goes to the first reader, so what those
+    // leave in a reader (an open package, a movie) is in one place.
     template<typename Transport, std::size_t Most>
     class ReaderPool {
     public:
@@ -154,23 +154,18 @@ namespace UpkTool {
 
         // Under mutex_. For a conversion: the reader that has the call's package open, however busy, as another would
         // read and unpack the whole package again; else another one already open and free; else one more started;
-        // else the first.
+        // else the first. For a lookup: the first, else as for a conversion.
         Reader* FreeReader(Route route, const std::string& package) {
             Reader& first = readers_[0];
-            const auto free = [](const Reader& reader) { return !reader.taken; };
-            if (route == Route::First) return free(first) ? &first : nullptr;
-            const auto all = Readers();
-            if (route == Route::Lookup) {
-                const auto openAndFree = std::ranges::find_if(all, [](const Reader& reader) { return reader.open && !reader.taken; });
-                return free(first) ? &first : openAndFree != all.end() ? &*openAndFree : nullptr;
+            Reader* const freeFirst = first.taken ? nullptr : &first;
+            if (route == Route::First || (route == Route::Lookup && freeFirst)) return freeFirst;
+            if (const auto home = homes_.find(package); route == Route::Convert && home != homes_.end()) return home->second->taken ? nullptr : home->second;
+            const auto others = Readers().subspan(1);
+            for (const bool open : {true, false}) {
+                const auto found = std::ranges::find_if(others, [open](const Reader& reader) { return reader.open == open && !reader.taken; });
+                if (found != others.end()) return &*found;
             }
-            if (const auto home = homes_.find(package); home != homes_.end()) return free(*home->second) ? home->second : nullptr;
-            const auto others = all.subspan(1);
-            const auto openAndFree = std::ranges::find_if(others, [](const Reader& reader) { return reader.open && !reader.taken; });
-            if (openAndFree != others.end()) return &*openAndFree;
-            const auto unopened = std::ranges::find_if(others, [](const Reader& reader) { return !reader.open && !reader.taken; });
-            if (unopened != others.end()) return &*unopened;
-            return free(first) ? &first : nullptr;
+            return freeFirst;
         }
 
         std::array<Reader, Most> readers_;

@@ -8,6 +8,8 @@
 use std::collections::HashMap;
 
 use memchr::memmem::Finder;
+use tempest_upk::io::{FName, PackageIndex};
+use tempest_upk::package::Package;
 
 const NO_PARENT: u32 = u32::MAX;
 
@@ -37,6 +39,80 @@ pub struct Scratch {
 }
 
 impl SearchIndex {
+    /// The index of a package's exports, straight from its tables: a node per object and a part per name, without
+    /// writing out the three million paths of a cooked folder.
+    pub fn of_package(pkg: &Package) -> SearchIndex {
+        // As deep as `object_path` follows outers, which may form a circle in a broken package.
+        const MOST_OUTERS: usize = 65;
+        const UNSET: u32 = NO_PARENT;
+        let mut idx = SearchIndex { class: Vec::with_capacity(pkg.exports.len()), node: Vec::with_capacity(pkg.exports.len()), ..Default::default() };
+        let mut class_ids: HashMap<PackageIndex, u16> = HashMap::new();
+        let mut parts_of: HashMap<FName, std::ops::Range<u32>> = HashMap::new();
+        let mut export_nodes = vec![UNSET; pkg.exports.len()];
+        let mut import_nodes = vec![UNSET; pkg.imports.len()];
+        let mut chain = Vec::new();
+        for (i, export) in pkg.exports.iter().enumerate() {
+            let class = *class_ids.entry(export.class).or_insert_with(|| {
+                idx.classes.push(pkg.class_name_of(PackageIndex::export(i)));
+                (idx.classes.len() - 1) as u16
+            });
+            idx.class.push(class);
+
+            // Up to the first outer that has its node, then down again.
+            chain.clear();
+            let mut node = UNSET;
+            let mut at = PackageIndex::export(i);
+            while !at.is_null() && chain.len() < MOST_OUTERS {
+                node = match (at.export_index(), at.import_index()) {
+                    (Some(e), _) => export_nodes.get(e),
+                    (_, Some(i)) => import_nodes.get(i),
+                    _ => None,
+                }
+                .copied()
+                .unwrap_or(UNSET);
+                if node != UNSET {
+                    break;
+                }
+                chain.push(at);
+                at = pkg.object_outer(at);
+            }
+            for &at in chain.iter().rev() {
+                let (name, own) = match (at.export_index(), at.import_index()) {
+                    (Some(e), _) => (pkg.exports.get(e).map(|e| e.object_name), export_nodes.get_mut(e)),
+                    (_, i) => (i.and_then(|i| pkg.imports.get(i)).map(|i| i.object_name), i.and_then(|i| import_nodes.get_mut(i))),
+                };
+                let (Some(name), Some(own)) = (name, own) else { continue };
+                for part in parts_of.entry(name).or_insert_with(|| idx.push_name(&pkg.fname_to_string(name))).clone() {
+                    idx.nodes.push((node, part));
+                    node = idx.nodes.len() as u32 - 1;
+                }
+                *own = node;
+            }
+            idx.node.push(node);
+        }
+        idx.shrink()
+    }
+
+    /// The parts of one object's name, which may hold dots of its own.
+    fn push_name(&mut self, name: &str) -> std::ops::Range<u32> {
+        let from = self.part_ends.len() as u32;
+        self.mixed_case |= name.bytes().any(|b| b.is_ascii_uppercase());
+        for part in name.split('.') {
+            self.parts.push_str(part);
+            self.part_ends.push(self.parts.len() as u32);
+        }
+        from..self.part_ends.len() as u32
+    }
+
+    fn shrink(mut self) -> SearchIndex {
+        self.parts.shrink_to_fit();
+        self.part_ends.shrink_to_fit();
+        self.nodes.shrink_to_fit();
+        self.class.shrink_to_fit();
+        self.node.shrink_to_fit();
+        self
+    }
+
     pub fn len(&self) -> usize {
         self.node.len()
     }
@@ -229,14 +305,16 @@ impl SearchIndex {
 }
 
 /// Builds a [`SearchIndex`] one export path at a time.
+#[cfg(test)]
 #[derive(Default)]
-pub struct Builder {
+struct Builder {
     idx: SearchIndex,
     class_ids: HashMap<String, u16>,
     part_ids: HashMap<Box<str>, u32>,
     node_ids: HashMap<(u32, u32), u32>,
 }
 
+#[cfg(test)]
 impl Builder {
     pub fn push(&mut self, class: &str, path: &str) {
         let idx = &mut self.idx;
@@ -272,13 +350,7 @@ impl Builder {
     }
 
     pub fn finish(self) -> SearchIndex {
-        let mut idx = self.idx;
-        idx.parts.shrink_to_fit();
-        idx.part_ends.shrink_to_fit();
-        idx.nodes.shrink_to_fit();
-        idx.class.shrink_to_fit();
-        idx.node.shrink_to_fit();
-        idx
+        self.idx.shrink()
     }
 }
 

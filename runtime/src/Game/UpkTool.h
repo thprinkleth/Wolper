@@ -29,13 +29,14 @@ namespace UpkTool {
     // <game>\ChaosGame\CookedPCConsole, beside the running game.
     std::filesystem::path CookedFolder();
     std::string Utf8(const std::filesystem::path& path);
-    // Changes with the reader's code, so answers kept from another reader are left behind.
-    std::uint64_t ReaderStamp();
 
 #ifdef __EMSCRIPTEN__
     // The browser's readers run in workers of their own: this starts their hosts, once, on the page's main thread.
     void StartWebReader();
 #else
+    // Changes with the reader's code, so answers kept from another reader are left behind.
+    std::uint64_t ReaderStamp();
+
     // One Wwise medium of a sound package as samples, with no session and on any thread: "channels", one or two, and
     // "sampleRate", with 32-bit floats as the payload, each channel's after the one before.
     Reply ReadSound(const std::string& path, std::uint64_t offset, std::size_t size);
@@ -54,8 +55,8 @@ namespace UpkTool {
         // Lines that answer no call: the readers' progress reports, on whichever thread is calling.
         using Events = std::function<void(const nlohmann::json& line)>;
         // `readers` side by side, three at most, each started by the first call that finds the others busy, and each
-        // with memory of its own: over a gigabyte more while a match's files are read. The browser's are the page's,
-        // however many a session asks for.
+        // taking over a gigabyte more while a match's files are read. The browser's are the page's, however many a
+        // session asks for.
         explicit Session(Events events = {}, std::size_t readers = 1);
         ~Session();
         Session(const Session&) = delete;
@@ -63,8 +64,7 @@ namespace UpkTool {
 
         Reply Call(const char* method, const nlohmann::json& params);
         UnparsedReply CallUnparsed(const char* method, const nlohmann::json& params);
-        // After the first call has returned, calls may come from several threads at once: there are several readers,
-        // each with its own memory, where one reader's threads would wait on its heap's one lock.
+        // After the first call has returned, calls may come from several threads at once: there are several readers.
         [[nodiscard]] bool CallsSideBySide() const;
         [[nodiscard]] bool Opened() const {
             return opened_;

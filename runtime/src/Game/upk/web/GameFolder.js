@@ -2,7 +2,8 @@
 // threads the folder's listing over a BroadcastChannel, with the folder's files when it has them (or, in its test
 // mode, the folder over HTTP, read here with range requests). Every block read from the folder is also kept in the
 // browser's storage (OPFS game-files/blocks), so later visits read it back without the folder: the page then hands
-// out only the listing it kept, and the folder is asked for once a read needs a block that isn't kept.
+// out only the listing it kept, and the folder is asked for once a read needs a block that isn't kept. A viewer can
+// also have every file copied there whole (game-folder-copy.js).
 
 addToLibrary({
   _game_folder_setup_js__deps: ['_game_folder_file_path', '$wasmFS$backends'],
@@ -23,24 +24,25 @@ addToLibrary({
     const keys = [];
     let listing = null;
     let listed = null;
+    let mounted = null;
     let source = null;
     let sourceArrived = null;
-    let changeReported = false;
 
     // Firefox serves a worker's promised reads of the page's files through the page's main thread, which may be
     // the very thread waiting on this read; FileReaderSync reads them here, and the kept blocks too.
     const fileReader = new FileReaderSync();
 
-    // A folder chosen later, after a read needed it, reaches every module at once.
+    // A folder chosen later, after a read needed it, reaches every module at once. One that holds other files than those
+    // listed here, as another page's may, is the page's to deal with.
     const channel = new BroadcastChannel('wolper-game-folder');
     channel.onmessage = (event) => {
-      if (!source && event.data?.listing && event.data.type !== 'kept') useSource(event.data);
+      if (!source && mounted && event.data?.listing === mounted) useSource(event.data);
     };
 
     function useSource(answer) {
       if (answer.type === 'files') source = {files: new Map(answer.files.map(([path, file]) => [path.toLowerCase(), file]))};
       else if (answer.type === 'http') source = {http: true};
-      if (source && sourceArrived) sourceArrived.resolve();
+      if (source && sourceArrived) sourceArrived.resolve(source);
     }
 
     function askPage() {
@@ -58,13 +60,14 @@ addToLibrary({
     async function list() {
       listed ??= (async () => {
         const answer = await askPage();
+        mounted = answer.listing;
         for (const line of answer.listing.split('\n')) {
           const [path, size, time] = line.split('\t');
           if (!path || size === undefined) continue;
           const key = path.toLowerCase() + '\t' + size + '\t' + time;
           const id = keys.push(key) - 1;
           keyIds.set(key, id);
-          entries.set(path.toLowerCase(), {id, name: path, size: Number(size), time: Number(time), readTo: -1, ahead: 0});
+          entries.set(path.toLowerCase(), {id, name: path, size: Number(size), readTo: -1, ahead: 0, copy: null});
         }
         useSource(answer);
         await openKept();
@@ -75,8 +78,9 @@ addToLibrary({
     }
 
     // Kept blocks: segments of blocks, each a .bin written once and the .idx that lists its blocks, written after
-    // it. A segment without its .idx is unfinished and never read. Segments are named by the time they were
-    // written, so read in name order the newest copy of a block wins.
+    // it. A segment without its .idx, or without the mark after its last block, is unfinished and never read. Segments
+    // are named by the time they were written, so read in name order the newest copy of a block wins.
+    const EndMark = new TextEncoder().encode('complete');
     let keptFolder = null;
     const segments = [];
     const kept = new Map();
@@ -91,6 +95,7 @@ addToLibrary({
         const files = await root.getDirectoryHandle('game-files', {create: true});
         keptFolder = await files.getDirectoryHandle('blocks', {create: true});
         sharedReads = await sharesReadHandles(files);
+        await findCopied(files).catch(() => {});
         const names = [];
         for await (const [name] of keptFolder.entries())
           if (name.endsWith('.idx')) names.push(name);
@@ -105,6 +110,31 @@ addToLibrary({
       } catch {
         keptFolder = null;
       }
+    }
+
+    // The files copied whole, each read like a kept segment of its own, opened at its first read.
+    async function findCopied(files) {
+      const names = JSON.parse(fileReader.readAsText(await (await files.getFileHandle('copied.json')).getFile()));
+      const whole = await files.getDirectoryHandle('whole');
+      const copied = new Set(names);
+      for (const entry of entries.values()) {
+        const name = keys[entry.id].replaceAll('/', '!').replaceAll('\t', '~');
+        if (copied.has(name)) entry.copy = {open: () => whole.getFileHandle(name), segment: null};
+      }
+    }
+
+    async function readCopy(entry, offset, length) {
+      try {
+        // Its File only where a read needs it: each is a trip to the browser's process, and the reader's index opens
+        // every package.
+        entry.copy.segment ??= entry.copy.open().then((handle) => segments.push({handle, file: null, access: null}) - 1);
+        const segment = await entry.copy.segment;
+        const data = segments[segment] && await readKept(segment, offset, length);
+        if (data) return data;
+      } catch {
+      }
+      entry.copy = null;
+      return null;
     }
 
     // A browser that ignores the read-only mode opens every handle exclusively, so a second one on the same file fails.
@@ -125,10 +155,10 @@ addToLibrary({
     }
 
     async function addSegment(handle, index) {
-      const at = segments.push({handle, file: await handle.getFile(), access: null}) - 1;
+      const blocks = index.blocks;
+      const at = segments.push({handle, file: await handle.getFile(), access: null, end: blocks.at(-2) + blocks.at(-1)}) - 1;
       // A block of a file that has changed since, or is gone, is under a key this listing doesn't have.
       const ids = index.files.map((key) => keyIds.get(key));
-      const blocks = index.blocks;
       for (let i = 0; i < blocks.length; i += 4) {
         const id = ids[blocks[i]];
         if (id !== undefined) kept.set(id * PerFile + blocks[i + 1], [at, blocks[i + 2], blocks[i + 3]]);
@@ -140,9 +170,20 @@ addToLibrary({
       return found && segments[found[0]] ? found : null;
     }
 
-    // Another tab may have dropped the segment to keep the storage in bounds; its blocks are then read again.
+    // Another tab may have dropped the segment to keep the storage in bounds, or a power cut left it unfinished; its
+    // blocks are then read again.
     async function readKept(segment, offset, length) {
       const held = segments[segment];
+      if (held.end && !held.finished) {
+        held.finished = readHeld(held, held.end, EndMark.length).then((bytes) => String(bytes) === String(EndMark));
+        channel.postMessage({type: 'used', segment: held.handle.name});
+      }
+      const data = (!held.end || await held.finished) && await readHeld(held, offset, length);
+      if (!data) segments[segment] = null;
+      return data;
+    }
+
+    async function readHeld(held, offset, length) {
       if (sharedReads) {
         try {
           held.access ??= held.handle.createSyncAccessHandle({mode: 'read-only'});
@@ -152,9 +193,9 @@ addToLibrary({
         }
       }
       try {
+        held.file ??= await held.handle.getFile();
         return new Uint8Array(fileReader.readAsArrayBuffer(held.file.slice(offset, offset + length)));
       } catch {
-        segments[segment] = null;
         return null;
       }
     }
@@ -170,8 +211,9 @@ addToLibrary({
     let keeping = false;
     // Segments are written by a worker of their own (game-folder-keeper.js): a write waits for the disk, and every
     // read of this module would wait with it here. What isn't written yet waits in memory, up to this much: past
-    // it, as with a slow or nearly full disk, less of a visit is kept and a later one reads the rest again.
+    // it, as with a slow or nearly full disk, a read of the folder is noted here and done again once the rest is written.
     const MostWaiting = 256 * 1024 * 1024;
+    const skipped = [];
     let keeper = null;
     const written = new Map();
     // Once the storage refused a segment, this visit keeps nothing more, and the page makes room for the next one.
@@ -203,9 +245,27 @@ addToLibrary({
       });
     }
 
+    // What one read of the folder gave, from this block on.
+    function keep(entry, block, data) {
+      if (queuedBytes >= MostWaiting) {
+        skipped.push([entry, block, data.length]);
+        return;
+      }
+      for (let at = 0; at < data.length; at += Block)
+        remember(entry.id, block + at / Block, data.subarray(at, at + Block));
+    }
+
+    async function keepSkipped() {
+      while (skipped.length && source && !keeping && !storageFull) {
+        const [entry, block, length] = skipped.pop();
+        const data = await fromSource(entry, block * Block, length);
+        if (data) keep(entry, block, data);
+      }
+    }
+
     function remember(id, block, bytes) {
       const key = id * PerFile + block;
-      if (!roomToKeep() || keptAt(key) || queued.has(key)) return;
+      if (!keptFolder || storageFull || keptAt(key) || queued.has(key)) return;
       queued.set(key, bytes);
       queuedBytes += bytes.length;
       pending.push([id, block, bytes]);
@@ -247,6 +307,7 @@ addToLibrary({
           at += bytes.length;
         }
         endRun();
+        runs.push(EndMark.slice().buffer);
 
         const index = {files, blocks};
         if (await writeSegment(stem, runs, index)) await addSegment(await keptFolder.getFileHandle(stem + '.bin'), index);
@@ -259,6 +320,7 @@ addToLibrary({
         keeping = false;
         if (pendingBytes >= SegmentSize) keepPending();
         else if (pending.length) keepTimer = setTimeout(keepPending, 2000);
+        else keepSkipped();
       }
     }
 
@@ -289,7 +351,7 @@ addToLibrary({
     }
 
     function sourceReady() {
-      if (source) return Promise.resolve();
+      if (source) return Promise.resolve(source);
       if (!sourceArrived) {
         let resolve;
         const promise = new Promise((done) => (resolve = done));
@@ -300,19 +362,23 @@ addToLibrary({
     }
 
     async function fromSource(entry, offset, length) {
-      await sourceReady();
-      if (source.http) {
-        const response = await fetch('/game/' + entry.name, {headers: {'Range': `bytes=${offset}-${offset + length - 1}`}});
-        return new Uint8Array(await response.arrayBuffer());
+      for (let tries = 0; tries < 2; tries++) {
+        const from = await sourceReady();
+        if (from.http) {
+          const response = await fetch('/game/' + entry.name, {headers: {'Range': `bytes=${offset}-${offset + length - 1}`}});
+          return new Uint8Array(await response.arrayBuffer());
+        }
+        try {
+          return new Uint8Array(fileReader.readAsArrayBuffer(from.files.get(entry.name.toLowerCase()).slice(offset, offset + length)));
+        } catch {
+          // A file written over since the folder was chosen can't be read through it any more: the page finds the
+          // folder again.
+          if (source !== from) continue;
+          source = sourceArrived = null;
+          channel.postMessage({type: 'stale'});
+        }
       }
-      // A folder chosen after the page opened must hold the files the kept listing names, unchanged.
-      const file = source.files.get(entry.name.toLowerCase());
-      if (!file || file.size !== entry.size || file.lastModified !== entry.time) {
-        if (!changeReported) channel.postMessage({type: 'changed'});
-        changeReported = true;
-        return null;
-      }
-      return new Uint8Array(fileReader.readAsArrayBuffer(file.slice(offset, offset + length)));
+      return null;
     }
 
     function place(out, offset, at, data) {
@@ -367,28 +433,23 @@ addToLibrary({
         // twice as far each time it goes on: a read of the folder costs about the same whatever its size. A texture
         // file, read a few chunks here and there, is hardly read ahead. Only with room to keep blocks, as what was
         // read ahead waits there for its ask.
-        entry.ahead = roomToKeep() && entry.readTo === block ? Math.min(Math.max(entry.ahead * 2, FirstAhead), MostAhead) : 0;
+        entry.ahead = !entry.copy && roomToKeep() && entry.readTo === block ? Math.min(Math.max(entry.ahead * 2, FirstAhead), MostAhead) : 0;
         const lastBlock = Math.floor((entry.size - 1) / Block);
         for (let more = entry.ahead; more > 0 && end < lastBlock && !keptAt(base + end + 1) && !queued.has(base + end + 1) && !memory.has(base + end + 1); more--)
           end++;
         entry.readTo = end + 1;
         const start = block * Block;
-        const data = await fromSource(entry, start, Math.min((end + 1) * Block, entry.size) - start);
+        const wanted = Math.min((end + 1) * Block, entry.size) - start;
+        const data = (entry.copy && await readCopy(entry, start, wanted)) || await fromSource(entry, start, wanted);
         if (!data) return null;
         place(out, offset, start, data);
-        for (let b = block; b <= end; b++) {
-          const piece = data.subarray((b - block) * Block, (b - block + 1) * Block);
-          remember(entry.id, b, piece);
-          if (small) keepInMemory(base + b, piece);
-        }
+        if (!entry.copy) keep(entry, block, data);
+        if (small)
+          for (let b = block; b <= end; b++)
+            keepInMemory(base + b, data.subarray((b - block) * Block, (b - block + 1) * Block));
         block = end + 1;
       }
       return out;
-    }
-
-    async function entryOf(path) {
-      await list();
-      return entries.get(path.toLowerCase());
     }
 
     wasmFS$backends[backend] = {
@@ -402,18 +463,13 @@ addToLibrary({
           HEAPU8.set(bytes, buffer);
           return bytes.length;
         }
-        const entry = await entryOf(path);
+        const entry = entries.get(path.toLowerCase());
         length = Math.min(length, (entry?.size ?? 0) - offset);
         if (length <= 0) return 0;
         const bytes = await readRange(entry, offset, length);
         if (!bytes) return -{{{ cDefs.EIO }}};
         HEAPU8.set(bytes, buffer);
         return bytes.length;
-      },
-      getSize: async (file) => {
-        const path = UTF8ToString(__game_folder_file_path(file));
-        if (path === '.list') return (await list()).length;
-        return (await entryOf(path))?.size ?? 0;
       },
     };
   },

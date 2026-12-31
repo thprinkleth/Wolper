@@ -15,6 +15,8 @@ use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value as J};
 use tempest_unrealscript::toolchain::{build_order, compile_package_dir, decompile_package, script_packages, CompileOptions, DecompiledPackage, OrderedPackage};
@@ -69,11 +71,102 @@ impl BinSink {
 }
 
 /// One package of the workspace directory.
+#[derive(Clone)]
 struct WorkspacePackage {
     name: String,
     path: PathBuf,
     size: u64,
     flags: u32,
+}
+
+/// Work a thread began before its first use.
+struct Ahead<T> {
+    job: Mutex<Option<std::thread::JoinHandle<T>>>,
+    done: OnceLock<Option<T>>,
+}
+
+impl<T: Send + 'static> Ahead<T> {
+    fn start(work: impl FnOnce() -> T + Send + 'static) -> Ahead<T> {
+        Ahead { job: Mutex::new(Some(std::thread::spawn(work))), done: OnceLock::new() }
+    }
+
+    /// The result once it is there, `None` when the work panicked.
+    fn get(&self) -> Option<&T> {
+        self.done.get_or_init(|| self.job.lock().ok()?.take()?.join().ok()).as_ref()
+    }
+}
+
+/// What opening a folder reads. The process's servers that have the same folder open share it, so another one opens at
+/// once and holds no copy of its own: together the classes, the search index and the tables are hundreds of megabytes.
+struct Opened {
+    dir: PathBuf,
+    /// The packages and `assembly.dat` as they were when it was read.
+    files: Vec<(PathBuf, FileStamp)>,
+    tables_stamp: FileStamp,
+    packages: Vec<WorkspacePackage>,
+    db: Arc<ClassDb>,
+    src: Arc<TextureSource>,
+    /// The search index of every package, and its `owners` map.
+    index: Ahead<(Indexes, Arc<Owners>)>,
+    /// `assembly.dat` and the language files.
+    tables: Ahead<Option<Arc<mcts::workspace::Workspace>>>,
+}
+
+/// The folder opened last, and when its files were last looked at.
+static OPENED: Mutex<(Weak<Opened>, Option<Instant>)> = Mutex::new((Weak::new(), None));
+
+impl Opened {
+    fn of(dir: &Path) -> Res<Arc<Opened>> {
+        // Looking at every file again takes most of a second server's opening, and servers open together.
+        const LOOKED_JUST_NOW: Duration = Duration::from_secs(5);
+        // Held while the folder is read: a second server waits for it rather than reading it too.
+        let mut last = OPENED.lock().unwrap_or_else(|e| e.into_inner());
+        let known = last.0.upgrade().filter(|o| o.dir == dir);
+        if let Some(opened) = known.as_ref().filter(|_| last.1.is_some_and(|looked| looked.elapsed() < LOOKED_JUST_NOW)) {
+            return Ok(opened.clone());
+        }
+        let files = package_files(dir);
+        let tables_stamp = file_stamp(&dir.join("assembly.dat"));
+        if let Some(opened) = known.filter(|o| o.files == files && o.tables_stamp == tables_stamp) {
+            last.1 = Some(Instant::now());
+            return Ok(opened);
+        }
+
+        // One pass over the package summaries (in parallel) gives both the package list and the script packages.
+        let packages = list_packages(&files);
+        let mut scripts: Vec<PathBuf> = packages.iter().filter(|p| p.flags & pkgf::CONTAINS_SCRIPT != 0).map(|p| p.path.clone()).collect();
+        scripts.sort();
+        if scripts.is_empty() {
+            return Err(format!("{} holds no script packages (Core.upk, Engine.upk, …); open the CookedPCConsole folder", dir.display()).into());
+        }
+        // Beside the classes: the first search, batch plan or cross-package texture lookup waits for the index, and
+        // the first table read for the tables.
+        let index = {
+            let paths: Vec<PathBuf> = packages.iter().map(|p| p.path.clone()).collect();
+            let cache_file = index_cache_file(dir);
+            Ahead::start(move || {
+                let index = build_indexes(&paths, cache_file.as_deref());
+                let owners = Arc::new(build_owners(&index, paths.iter().map(|p| p.as_path())));
+                release_memory();
+                (index, owners)
+            })
+        };
+        let tables = {
+            let dir = dir.to_path_buf();
+            Ahead::start(move || {
+                let tables = mcts::workspace::Workspace::open(&dir).ok().map(Arc::new);
+                release_memory();
+                tables
+            })
+        };
+        let mut db = ClassDb::load_files(&scripts)?;
+        db.ctx.add_search_path(dir);
+        // The script packages' decompressed files are freed by now.
+        release_memory();
+        let opened = Arc::new(Opened { dir: dir.to_path_buf(), files, tables_stamp, packages, db: Arc::new(db), src: Arc::new(TextureSource::open(dir)?), index, tables });
+        *last = (Arc::downgrade(&opened), Some(Instant::now()));
+        Ok(opened)
+    }
 }
 
 pub struct Server {
@@ -83,32 +176,26 @@ pub struct Server {
     /// Databases `db` replaced (a script package saved) that open or kept
     /// editors still borrow; freed by `retire_dbs` once none does.
     old_dbs: Vec<std::sync::Arc<ClassDb>>,
-    /// The script packages `db` was loaded from (path, size, time), to reuse
-    /// it when the same folder is opened again (a renderer reload, a
-    /// workspace file) instead of loading another one.
-    db_stamp: Option<Vec<(PathBuf, u64, Option<std::time::SystemTime>)>>,
+    /// The open folder as it was read, shared with the other servers that have it open.
+    opened: Option<Arc<Opened>>,
     src: Option<std::sync::Arc<TextureSource>>,
     packages: Vec<WorkspacePackage>,
     editors: HashMap<String, Editor<'static>>,
     /// Packages closed unedited (key, file stamp, package), oldest first:
     /// opened again from here while the file is unchanged.
     closed: Vec<(String, FileStamp, Editor<'static>)>,
-    index: HashMap<String, SearchIndex>,
+    index: Indexes,
     /// Object path hash → the first workspace package (in `packages` order)
     /// whose index holds the path: `index_lookup` without scanning every
     /// export of every package. Dropped whenever `index` changes.
     owners: Option<std::sync::Arc<Owners>>,
-    /// Search index of every workspace package, built in the background
-    /// from `workspace.open` on; joined by `index_all`.
-    index_job: Option<std::thread::JoinHandle<IndexJob>>,
+    /// `opened`'s index is not in `index` yet: `index_all` waits for it.
+    index_ahead: bool,
     /// Decompiled sources per package (keyed like `editors`).
     scripts: HashMap<String, DecompiledPackage>,
     /// Decompilations started in the background when a script package is
     /// opened (its Source tab is then ready), with the file's size and time.
     script_jobs: HashMap<String, (FileStamp, std::thread::JoinHandle<Result<DecompiledPackage, String>>)>,
-    /// `assembly.dat` and the language files, parsed in the background from
-    /// `workspace.open` on (the Assembly view opens at once).
-    mcts_job: Option<(PathBuf, std::thread::JoinHandle<tempest_upk::io::Result<mcts::workspace::Workspace>>)>,
     /// Script packages of the workspace in build order (lazily computed).
     order: Option<Vec<OrderedPackage>>,
     /// Preview PNGs of material textures (`mesh.preview`), by path and size.
@@ -142,8 +229,9 @@ pub struct Server {
     /// of their sounds, and every event's label by lower-case name (built
     /// from the assembly on first use).
     sound_owners: Option<SoundIndex>,
-    /// The assembly and language marshals of the workspace (`mcts.open`).
-    mcts: Option<mcts::workspace::Workspace>,
+    /// The assembly and language marshals of the workspace (`mcts.open`):
+    /// `opened`'s, or a copy of its own from the first edit on.
+    mcts: Option<Arc<mcts::workspace::Workspace>>,
     /// Binary payloads of the response being built.
     bins: BinSink,
     /// The last movie parsed (`path#export`), valid until a call outside the
@@ -161,9 +249,8 @@ pub struct Server {
     swf_subset_cache: HashMap<String, LibrarySubset>,
 }
 
-/// What the background indexing returns: the search index of every package
-/// and its `owners` map.
-type IndexJob = (HashMap<String, SearchIndex>, Owners);
+/// Search indexes by package key.
+type Indexes = HashMap<String, Arc<SearchIndex>>;
 
 /// A file's size and modification time: whether a background result made from
 /// it still applies.
@@ -172,9 +259,11 @@ type FileStamp = Option<(u64, std::time::SystemTime)>;
 /// Returns freed memory to the system. Opening a folder frees hundreds of
 /// megabytes of file images and scratch tables that the allocator would
 /// otherwise keep: mimalloc's (`upk`), or the system allocator's empty
-/// blocks in a process that keeps it (the native Studio).
+/// blocks in a process that keeps it (the native Studio). The browser's
+/// reader gives its memory back by ending.
 fn release_memory() {
     // SAFETY: no arguments to uphold; outside a mimalloc process it only visits mimalloc's own, empty heap.
+    #[cfg(not(target_os = "emscripten"))]
     unsafe { libmimalloc_sys::mi_collect(true) };
     #[cfg(target_os = "macos")]
     {
@@ -305,7 +394,7 @@ fn opt_b(p: &J, name: &str) -> Option<bool> {
 
 impl Server {
     pub fn new() -> Server {
-        Server { dir: None, db: None, old_dbs: Vec::new(), db_stamp: None, src: None, packages: Vec::new(), editors: HashMap::new(), closed: Vec::new(), index: HashMap::new(), owners: None, index_job: None, scripts: HashMap::new(), script_jobs: HashMap::new(), mcts_job: None, order: None, png_cache: HashMap::new(), shader_storages: None,
+        Server { dir: None, db: None, old_dbs: Vec::new(), opened: None, src: None, packages: Vec::new(), editors: HashMap::new(), closed: Vec::new(), index: HashMap::new(), owners: None, index_ahead: false, scripts: HashMap::new(), script_jobs: HashMap::new(), order: None, png_cache: HashMap::new(), shader_storages: None,
             preview_cache: HashMap::new(),
             cook_cache: HashMap::new(),
             holds_cache: HashMap::new(),
@@ -888,11 +977,11 @@ impl Server {
     // ----- mcts (assembly.dat, Lang_*.dat) -----------------------------------
 
     fn mcts(&self) -> Res<&mcts::workspace::Workspace> {
-        self.mcts.as_ref().ok_or_else(|| "no assembly open (mcts.open first)".into())
+        self.mcts.as_deref().ok_or_else(|| "no assembly open (mcts.open first)".into())
     }
 
     fn mcts_mut(&mut self) -> Res<&mut mcts::workspace::Workspace> {
-        self.mcts.as_mut().ok_or_else(|| "no assembly open (mcts.open first)".into())
+        self.mcts.as_mut().map(Arc::make_mut).ok_or_else(|| "no assembly open (mcts.open first)".into())
     }
 
     /// Open the assembly and language files of a cooked folder (the
@@ -908,13 +997,10 @@ impl Server {
         let same = self.mcts.as_ref().map(|w| w.dir == dir).unwrap_or(false);
         if !same || reload {
             // The background parse from `workspace.open`, unless a reload asks for the files again.
-            let job = match self.mcts_job.take() {
-                Some((d, job)) if d == dir && !reload => job.join().ok().and_then(|r| r.ok()),
-                _ => None,
-            };
-            let fresh = match job {
+            let ahead = self.opened.as_ref().filter(|o| o.dir == dir && !reload).and_then(|o| o.tables.get()?.clone());
+            let fresh = match ahead {
                 Some(w) => w,
-                None => mcts::workspace::Workspace::open(&dir)?,
+                None => Arc::new(mcts::workspace::Workspace::open(&dir)?),
             };
             // Freeing the old marshals (millions of rows) takes a while: off this thread.
             if let Some(old) = self.mcts.replace(fresh) {
@@ -937,37 +1023,12 @@ impl Server {
         let t = std::time::Instant::now();
         // They were read against the old folder's classes.
         self.closed.clear();
-        // One pass over the package summaries (in parallel) gives both the
-        // package list and the script packages.
-        let packages = list_packages(&dir);
-        let list_ms = t.elapsed().as_millis() as u64;
-        let mut scripts: Vec<PathBuf> = packages.iter().filter(|p| p.flags & pkgf::CONTAINS_SCRIPT != 0).map(|p| p.path.clone()).collect();
-        scripts.sort();
-        if scripts.is_empty() {
-            return Err(format!("{} holds no script packages (Core.upk, Engine.upk, …); open the CookedPCConsole folder", dir.display()).into());
-        }
-        let stamp: Vec<(PathBuf, u64, Option<std::time::SystemTime>)> = scripts
-            .iter()
-            .map(|p| {
-                let m = std::fs::metadata(p).ok();
-                (p.clone(), m.as_ref().map(|m| m.len()).unwrap_or(0), m.and_then(|m| m.modified().ok()))
-            })
-            .collect();
-        let db = match &self.db {
-            Some(db) if self.db_stamp.as_ref() == Some(&stamp) => db.clone(),
-            _ => {
-                let mut db = ClassDb::load_files(&scripts)?;
-                db.ctx.add_search_path(&dir);
-                std::sync::Arc::new(db)
-            }
-        };
-        self.db_stamp = Some(stamp);
-        let class_db_ms = t.elapsed().as_millis() as u64 - list_ms;
+        let opened = Opened::of(&dir)?;
         // The previous folder's packages and marshals are freed off this
         // thread, the databases its editors borrow after them (tuple order).
         let mut dbs = std::mem::take(&mut self.old_dbs);
-        dbs.extend(self.db.take().filter(|old| !std::sync::Arc::ptr_eq(old, &db)));
-        let old = (std::mem::take(&mut self.editors), std::mem::take(&mut self.index), self.mcts.take(), std::mem::take(&mut self.scripts), dbs);
+        dbs.extend(self.db.take().filter(|old| !std::sync::Arc::ptr_eq(old, &opened.db)));
+        let old = (std::mem::take(&mut self.editors), std::mem::take(&mut self.index), self.mcts.take(), std::mem::take(&mut self.scripts), dbs, self.opened.take());
         self.owners = None;
         std::thread::spawn(move || {
             drop(old);
@@ -978,43 +1039,21 @@ impl Server {
         self.ak_names = None;
         self.sound_owners = None;
         self.order = None;
-        self.db = Some(db.clone());
-        self.src = Some(std::sync::Arc::new(TextureSource::open(&dir)?));
-        let tex_ms = t.elapsed().as_millis() as u64 - class_db_ms - list_ms;
+        self.db = Some(opened.db.clone());
+        self.src = Some(opened.src.clone());
+        self.packages = opened.packages.clone();
+        self.index_ahead = true;
         self.dir = Some(dir.clone());
-        self.packages = packages;
-        // Index every package now (≈2 s for a full cooked folder) so the
-        // first search, batch plan or cross-package texture lookup is instant.
-        let paths: Vec<PathBuf> = self.packages.iter().map(|p| p.path.clone()).collect();
-        let cache_file = index_cache_file(&dir);
-        self.index_job = Some(std::thread::spawn(move || {
-            let index = build_indexes(&paths, cache_file.as_deref());
-            let owners = build_owners(&index, paths.iter().map(|p| p.as_path()));
-            release_memory();
-            (index, owners)
-        }));
         self.script_jobs.clear();
-        self.mcts_job = dir.join("assembly.dat").is_file().then(|| {
-            let d = dir.clone();
-            (
-                dir.clone(),
-                std::thread::spawn(move || {
-                    let ws = mcts::workspace::Workspace::open(&d);
-                    release_memory();
-                    ws
-                }),
-            )
-        });
-        // The script packages' decompressed files are freed by now.
-        release_memory();
-        Ok(json!({
+        let answer = json!({
             "dir": dir.to_string_lossy(),
-            "scriptPackages": db.package_names(),
-            "textureIndex": self.src.as_ref().map(|s| s.index.is_some()).unwrap_or(false),
+            "scriptPackages": opened.db.package_names(),
+            "textureIndex": opened.src.index.is_some(),
             "loadMs": t.elapsed().as_millis() as u64,
-            "timing": { "classDb": class_db_ms, "textureIndex": tex_ms, "list": list_ms },
             "packages": self.workspace_packages(),
-        }))
+        });
+        self.opened = Some(opened);
+        Ok(answer)
     }
 
     fn workspace_packages(&self) -> J {
@@ -1099,8 +1138,7 @@ impl Server {
         for (n, (name, path)) in paths.iter().enumerate() {
             let k = key(&path.to_string_lossy());
             if !self.index.contains_key(&k) {
-                let idx = build_index(path);
-                self.index.insert(k.clone(), idx);
+                self.index.insert(k.clone(), Arc::new(build_index(path)));
                 self.owners = None;
                 scanned += 1;
                 if scanned.is_multiple_of(20) {
@@ -1210,7 +1248,6 @@ impl Server {
                 if let Ok(db) = ClassDb::load_dir(&dir) {
                     // The other open editors keep the old one until closed.
                     self.old_dbs.extend(self.db.replace(std::sync::Arc::new(db)));
-                    self.db_stamp = None;
                     db_reloaded = true;
                 }
             }
@@ -1220,7 +1257,7 @@ impl Server {
                 // Owners are positions in the package list: join the
                 // background index (made for the old list) before replacing it.
                 self.index_all();
-                self.packages = list_packages(&dir);
+                self.packages = list_packages(&package_files(&dir));
                 self.owners = None;
             }
         }
@@ -1314,7 +1351,7 @@ impl Server {
             }
         }
         // Marshal files.
-        if let Some(ws) = self.mcts.as_mut() {
+        if let Some(ws) = self.mcts.as_mut().map(Arc::make_mut) {
             let tokens = ws.tokens.clone();
             for (id, doc) in ws.docs.iter_mut() {
                 if !doc.dirty {
@@ -1410,9 +1447,9 @@ impl Server {
             }
             if meta["kind"] == "mcts" {
                 if self.mcts.is_none() {
-                    self.mcts = Some(mcts::workspace::Workspace::open(&dir)?);
+                    self.mcts = Some(Arc::new(mcts::workspace::Workspace::open(&dir)?));
                 }
-                let ws = self.mcts.as_mut().unwrap();
+                let ws = Arc::make_mut(self.mcts.as_mut().unwrap());
                 let id = meta["doc"].as_str().unwrap_or_default().to_string();
                 let tokens = ws.tokens.clone();
                 let doc = match ws.doc_mut(&id) {
@@ -4448,6 +4485,8 @@ impl Server {
         // emitter's last when it has fewer, as the engine clamps a biased level.
         let lod_count = opt_u(p, "lods").unwrap_or(usize::MAX);
         let first_lod = opt_u(p, "lod").unwrap_or(0);
+        // `shareLevels`: a level made of the same modules as the one before it comes without them.
+        let share_levels = opt_b(p, "shareLevels") == Some(true);
         let (root, tree, material_refs, mesh_refs, pkg_name, pkg_clone) = {
             let ed = self.editor(&path)?;
             ed.flush();
@@ -4473,12 +4512,20 @@ impl Server {
             for e in crate::particle::object_array(&ed.pkg, &system_obj, "Emitters") {
                 let Ok(eo) = ed.object(e).map(|o| o.clone()) else { continue };
                 let mut lods = Vec::new();
+                let mut last_modules = None;
                 let levels = crate::particle::object_array(&ed.pkg, &eo, "LODLevels");
                 let skipped = first_lod.min(levels.len().saturating_sub(1));
                 for l in levels.into_iter().skip(skipped).take(lod_count) {
                     let Ok(lo) = ed.object(l).map(|o| o.clone()) else { continue };
-                    let mut one = |name: &str| -> Res<J> {
-                        match crate::particle::object_ref(&ed.pkg, &lo, name).and_then(|r| r.export_index()) {
+                    let mut level = json::object([("index", J::from(l)), ("props", parsed_of(ed, l)?)]);
+                    let single = ["RequiredModule", "SpawnModule", "TypeDataModule"].map(|name| crate::particle::object_ref(&ed.pkg, &lo, name).and_then(|r| r.export_index()));
+                    let own_modules = (single, crate::particle::object_array(&ed.pkg, &lo, "Modules"));
+                    if share_levels && last_modules.as_ref() == Some(&own_modules) {
+                        lods.push(level);
+                        continue;
+                    }
+                    let mut one = |module: Option<usize>| -> Res<J> {
+                        match module {
                             Some(m) => {
                                 let mo = ed.object(m)?.clone();
                                 if let Some(mat) = crate::particle::object_ref(&ed.pkg, &mo, "Material") {
@@ -4496,21 +4543,25 @@ impl Server {
                             None => Ok(J::Null),
                         }
                     };
-                    let required = one("RequiredModule")?;
-                    let spawn = one("SpawnModule")?;
-                    let type_data = one("TypeDataModule")?;
-                    let mut modules = Vec::new();
-                    for m in crate::particle::object_array(&ed.pkg, &lo, "Modules") {
-                        modules.push(parsed_of(ed, m)?);
+                    for (name, module) in ["required", "spawn", "typeData"].into_iter().zip(single) {
+                        level[name] = one(module)?;
                     }
-                    lods.push(json!({ "index": l, "props": parsed_of(ed, l)?, "required": required, "spawn": spawn, "typeData": type_data, "modules": modules }));
+                    level["modules"] = J::Array(own_modules.1.iter().map(|&m| parsed_of(ed, m)).collect::<Res<_>>()?);
+                    lods.push(level);
+                    last_modules = Some(own_modules);
                 }
-                emitters.push(json!({ "index": e, "path": ed.pkg.object_path(PackageIndex::export(e)), "class": ed.pkg.class_name_of(PackageIndex::export(e)), "props": parsed_of(ed, e)?, "lods": lods }));
+                emitters.push(json::object([
+                    ("index", J::from(e)),
+                    ("path", J::from(ed.pkg.object_path(PackageIndex::export(e)))),
+                    ("class", J::from(ed.pkg.class_name_of(PackageIndex::export(e)))),
+                    ("props", parsed_of(ed, e)?),
+                    ("lods", J::Array(lods)),
+                ]));
             }
             // An unedited package is read from the shared cache rather than cloned.
             let shared = if ed.is_dirty() { None } else { crate::material_ops::file_package(Path::new(&path)) };
             let pkg = shared.unwrap_or_else(|| std::sync::Arc::new(ed.pkg.clone()));
-            (root, json!({ "system": system, "emitters": emitters }), material_refs, mesh_refs, ed.name.clone(), pkg)
+            (root, json::object([("system", system), ("emitters", J::Array(emitters))]), material_refs, mesh_refs, ed.name.clone(), pkg)
         };
         // Materials: blend mode and the base texture, through the material chain.
         let src = self.src.as_ref().ok_or("no workspace open")?;
@@ -4659,9 +4710,9 @@ impl Server {
         if self.sound_owners.is_none() {
             let dir = self.dir()?.to_path_buf();
             if self.mcts.is_none() {
-                self.mcts = Some(mcts::workspace::Workspace::open(&dir)?);
+                self.mcts = Some(Arc::new(mcts::workspace::Workspace::open(&dir)?));
             }
-            let raw = self.mcts.as_mut().unwrap().sound_owners()?;
+            let raw = self.mcts_mut()?.sound_owners()?;
             self.sound_owners = Some(owners_with_banks(&raw, &dir));
         }
         Ok(self.sound_owners.as_ref().unwrap())
@@ -6386,15 +6437,18 @@ impl Server {
     }
 
     fn index_all(&mut self) {
-        if let Some(job) = self.index_job.take() {
-            if let Ok((built, owners)) = job.join() {
-                // The job indexed every package in `packages` order: its owners
-                // map holds unless entries were indexed here meanwhile.
-                let fresh = self.index.is_empty();
+        // The owners are made of every package's index, and dropped with any.
+        if self.owners.is_some() && !self.index_ahead {
+            return;
+        }
+        if std::mem::take(&mut self.index_ahead) {
+            if let Some((built, owners)) = self.opened.as_ref().and_then(|o| o.index.get()) {
+                // Every package was indexed in `packages` order: the owners map
+                // holds unless entries were indexed here meanwhile.
+                self.owners = self.index.is_empty().then(|| owners.clone());
                 for (k, idx) in built {
-                    self.index.entry(k).or_insert(idx);
+                    self.index.entry(k.clone()).or_insert_with(|| idx.clone());
                 }
-                self.owners = fresh.then(|| std::sync::Arc::new(owners));
             }
         }
         let total = self.packages.len();
@@ -6405,7 +6459,7 @@ impl Server {
             if self.index.contains_key(&k) {
                 continue;
             }
-            self.index.insert(k, build_index(path));
+            self.index.insert(k, Arc::new(build_index(path)));
             self.owners = None;
             scanned += 1;
             if scanned.is_multiple_of(20) {
@@ -6512,16 +6566,17 @@ impl Server {
     }
 }
 
-/// The packages of the folder and its subfolders.
-fn list_packages(dir: &Path) -> Vec<WorkspacePackage> {
-    let files: Vec<(PathBuf, u64)> = crate::folder::files(dir, &["upk", "u"]).into_iter().map(|p| {
-        let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
-        (p, size)
-    }).collect();
+/// The package files of the folder and its subfolders.
+fn package_files(dir: &Path) -> Vec<(PathBuf, FileStamp)> {
+    crate::folder::files(dir, &["upk", "u"]).into_iter().map(|path| { let stamp = file_stamp(&path); (path, stamp) }).collect()
+}
+
+fn list_packages(files: &[(PathBuf, FileStamp)]) -> Vec<WorkspacePackage> {
     // A thousand summaries to read: spread the file opens over the cores.
-    let mut out: Vec<WorkspacePackage> = tempest_unrealscript::par::map(&files, |(path, size)| {
+    let mut out: Vec<WorkspacePackage> = tempest_unrealscript::par::map(files, |(path, stamp)| {
         let flags = Package::read_summary(path).map(|s| s.package_flags).unwrap_or(0);
-        WorkspacePackage { name: path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(), path: path.clone(), size: *size, flags }
+        let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        WorkspacePackage { name, path: path.clone(), size: stamp.map(|(size, _)| size).unwrap_or(0), flags }
     });
     out.sort_by_key(|p| p.name.to_ascii_lowercase());
     out
@@ -6625,7 +6680,7 @@ fn resample_rgba(rgba: &[u8], w: u32, h: u32, tw: u32, th: u32) -> Vec<u8> {
 }
 
 /// Object path hash → index in `packages` of the first package holding it.
-fn build_owners<'a>(index: &HashMap<String, SearchIndex>, packages: impl Iterator<Item = &'a Path>) -> Owners {
+fn build_owners<'a>(index: &Indexes, packages: impl Iterator<Item = &'a Path>) -> Owners {
     let mut pairs = Vec::with_capacity(index.values().map(|i| i.len()).sum());
     for (i, w) in packages.enumerate() {
         if let Some(idx) = index.get(&key(&w.to_string_lossy())) {
@@ -6660,7 +6715,7 @@ fn index_cache_file(dir: &Path) -> Option<PathBuf> {
 /// size and modification time still match, and rewrite the cache when any
 /// package was (re)indexed. Format: `TSI2` + u32 count, then per package
 /// the key, mtime, size and [`SearchIndex::write`].
-fn build_indexes(paths: &[PathBuf], cache: Option<&Path>) -> HashMap<String, SearchIndex> {
+fn build_indexes(paths: &[PathBuf], cache: Option<&Path>) -> Indexes {
     let stamp = |p: &Path| -> (u64, u64) {
         std::fs::metadata(p).map(|m| (m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0), m.len())).unwrap_or((0, 0))
     };
@@ -6688,35 +6743,37 @@ fn build_indexes(paths: &[PathBuf], cache: Option<&Path>) -> HashMap<String, Sea
             Some(i) => {
                 changed = true;
                 stamps.insert(k.clone(), st);
-                out.insert(k, i);
+                out.insert(k, Arc::new(i));
             }
             None => {
                 if let Some((st, i)) = cached.remove(&k) {
                     stamps.insert(k.clone(), st);
-                    out.insert(k, i);
+                    out.insert(k, Arc::new(i));
                 }
             }
         }
     }
     drop(cached);
-    if changed {
-        if let Some(c) = cache {
+    if let Some(c) = cache.filter(|_| changed).map(Path::to_path_buf) {
+        // Off this thread: the first search waits for the index, not for its file.
+        let entries = out.clone();
+        std::thread::spawn(move || {
             if let Some(parent) = c.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
             // Object paths compress about ten to one.
             use std::io::Write;
             let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
-            let _ = enc.write_all(&write_index_cache(&out, &stamps));
+            let _ = enc.write_all(&write_index_cache(&entries, &stamps));
             if let Ok(z) = enc.finish() {
                 let _ = std::fs::write(c, z);
             }
-        }
+        });
     }
     out
 }
 
-fn write_index_cache(entries: &HashMap<String, SearchIndex>, stamps: &HashMap<String, (u64, u64)>) -> Vec<u8> {
+fn write_index_cache(entries: &Indexes, stamps: &HashMap<String, (u64, u64)>) -> Vec<u8> {
     let mut v = Vec::new();
     v.extend_from_slice(b"TSI2");
     v.extend_from_slice(&(entries.len() as u32).to_le_bytes());
@@ -6766,14 +6823,7 @@ fn read_index_cache(b: &[u8]) -> HashMap<String, ((u64, u64), SearchIndex)> {
 }
 
 fn build_index(path: &Path) -> SearchIndex {
-    let mut idx = pathindex::Builder::default();
-    let Ok(pf) = PackageFile::open(path) else { return idx.finish() };
-    let pkg = pf.tables();
-    for i in 0..pkg.exports.len() {
-        let r = PackageIndex::export(i);
-        idx.push(&pkg.class_name_of(r), &pkg.object_path(r));
-    }
-    idx.finish()
+    PackageFile::open(path).map(|pf| SearchIndex::of_package(pf.tables())).unwrap_or_default()
 }
 
 pub fn base64_decode(text: &str) -> Vec<u8> {

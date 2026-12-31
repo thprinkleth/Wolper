@@ -29,7 +29,14 @@ const ARRAY_BYTES_SHOWN: usize = 2000;
 /// particle editor reads, low enough to bound a level's huge arrays.
 const ARRAY_SHOWN: usize = 50_000;
 
+/// An object of these fields. `json!` copies every value it is given, all
+/// of a tree once for each level it is built by; this moves them.
+pub fn object<const N: usize>(fields: [(&str, J); N]) -> J {
+    J::Object(fields.into_iter().map(|(name, value)| (name.to_string(), value)).collect())
+}
+
 pub fn value(pkg: &Package, v: &Value) -> J {
+    let of = |kind: &str, value: J| object([("t", J::from(kind)), ("v", value)]);
     match v {
         Value::Bool(b) => json!({ "t": "bool", "v": b }),
         Value::Byte(b) => json!({ "t": "byte", "v": b }),
@@ -38,10 +45,10 @@ pub fn value(pkg: &Package, v: &Value) -> J {
         Value::Float(f) => json!({ "t": "float", "v": f }),
         Value::Name(n) => json!({ "t": "name", "v": pkg.fname_to_string(*n) }),
         Value::Str(s) => json!({ "t": "str", "v": s }),
-        Value::Object(i) => json!({ "t": "object", "v": reference(pkg, *i) }),
+        Value::Object(i) => of("object", reference(pkg, *i)),
         Value::Delegate { object, function } => json!({ "t": "delegate", "v": { "object": reference(pkg, *object), "function": pkg.fname_to_string(*function) } }),
-        Value::Struct(StructValue::Tagged(ps)) => json!({ "t": "struct", "v": ps.iter().map(|p| property(pkg, p)).collect::<Vec<_>>() }),
-        Value::Struct(StructValue::Binary(ms)) => json!({ "t": "binary", "v": ms.iter().map(|m| member(pkg, m)).collect::<Vec<_>>() }),
+        Value::Struct(StructValue::Tagged(ps)) => of("struct", ps.iter().map(|p| property(pkg, p)).collect()),
+        Value::Struct(StructValue::Binary(ms)) => of("binary", ms.iter().map(|m| member(pkg, m)).collect()),
         Value::Array(items) => {
             // A movie's `RawData` is millions of bytes, one value each: as
             // JSON objects that is gigabytes for the backend and the
@@ -49,18 +56,18 @@ pub fn value(pkg: &Package, v: &Value) -> J {
             // those travel, with the real length.
             let bytes = items.first().is_some_and(|i| matches!(i, Value::Byte(_)));
             let cap = if bytes { ARRAY_BYTES_SHOWN } else { ARRAY_SHOWN };
+            let mut shown = of("array", items.iter().take(cap).map(|i| value(pkg, i)).collect());
             if items.len() > cap {
-                json!({ "t": "array", "v": items[..cap].iter().map(|i| value(pkg, i)).collect::<Vec<_>>(), "len": items.len() })
-            } else {
-                json!({ "t": "array", "v": items.iter().map(|i| value(pkg, i)).collect::<Vec<_>>() })
+                shown["len"] = J::from(items.len());
             }
+            shown
         }
         Value::Raw(b) => json!({ "t": "raw", "v": { "len": b.len(), "hex": hex_prefix(b, 64) } }),
     }
 }
 
 fn member(pkg: &Package, m: &Member) -> J {
-    json!({ "name": m.name, "type": m.kind.tag_type(), "elems": m.elems.iter().map(|e| value(pkg, e)).collect::<Vec<_>>() })
+    object([("name", json!(m.name)), ("type", json!(m.kind.tag_type())), ("elems", m.elems.iter().map(|e| value(pkg, e)).collect())])
 }
 
 pub fn property(pkg: &Package, p: &Property) -> J {

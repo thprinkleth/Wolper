@@ -11,10 +11,9 @@
 #include <string_view>
 #include "UpkReaderPool.h"
 
-// The browser's readers each run in a worker of their own (upk/web/ReaderMain.cpp), with their own memory. A host
-// worker for each (upk/web/reader-host.js) carries a call there and the answer back through that reader's mailbox,
-// which lives in this module's memory: the calling thread hands over by `state` and waits, never the browser's main
-// thread.
+// The browser's readers are the threads of a module of their own (upk/web/ReaderMain.cpp), with its own memory. A host
+// worker (upk/web/reader-host.js) carries a call there and the answer back through that reader's mailbox, which lives
+// in this module's memory: the calling thread hands over by `state` and waits, never the browser's main thread.
 namespace UpkTool {
     namespace {
         enum State : std::int32_t {
@@ -24,7 +23,7 @@ namespace UpkTool {
             Buffer = 3,  // Viewer: data points at room for it.
             Copied = 4,  // Host: the answer is in place.
             Waiting = 5, // Viewer: an event was taken; the reply is still to come.
-            Close = 6    // Viewer: end the reader and free its memory.
+            Close = 6    // Viewer: end the module, with every reader, and free its memory.
         };
 
         struct alignas(16) Mailbox {
@@ -36,15 +35,11 @@ namespace UpkTool {
             std::uint32_t paramsSize = 0;
             std::uint32_t data = 0;
             std::uint32_t size = 0;
-            std::uint32_t stampLow = 0;
-            std::uint32_t stampHigh = 0;
-            std::atomic<std::int32_t> ready{0};
         };
 
-        // Each reader is a module with a heap of its own. A second took a first visit from 30 s to 25. A third, which
-        // only converts, took it from 28.5 s to about 20 on a machine with memory to spare, but holds 1 to 1.5 GB more
-        // of a first visit's 7.5 to 9 GB; each reader holds about 2 GB while it reads a match.
-        constexpr std::size_t MostReaders = 2;
+        // As many as the module has (ReaderMain.cpp). A first visit took 14 s with one and 8.6 with four, which hold
+        // 0.2 GB more each: 1.5 GB in all, and 2.1.
+        constexpr std::size_t MostReaders = 4;
         using Pool = ReaderPool<Mailbox, MostReaders>;
         Pool readers;
         // The readers serve every open session; the last to close frees them.
@@ -138,40 +133,30 @@ namespace UpkTool {
         }
     } // namespace
 
-    // A host worker for one reader. The first starts its reader at once, for the stamp; the others at their first call.
-    EM_JS(void, StartReaderHost, (std::uint32_t box, int startNow), {
+    // The host worker, which starts the reader. The first mailbox is at `box`, each other one `apart` bytes on.
+    EM_JS(void, StartReaderHost, (std::uint32_t box, int apart, int count), {
         const host = new Worker(locateFile('reader-host.js'));
-        host.postMessage({memory: wasmMemory, mailbox: box, reader: locateFile('wolper-reader.js'), startNow: startNow != 0});
-        (Module['readerHosts'] = Module['readerHosts'] || []).push(host);
+        const mailboxes = [];
+        for (let place = 0; place < count; ++place)
+            mailboxes.push(box + place * apart);
+        host.postMessage({memory: wasmMemory, mailboxes, reader: locateFile('wolper-reader.js')});
+        Module['readerHost'] = host;
     });
 
-    // A reader apiece for every four cores, the first included, as the viewer's own threads load beside them. One
-    // where the browser says the device has under 8 GB, and in a page that loads beside the one being watched
-    // (`?warm`).
+    // One for every four cores, as the viewer's own threads load beside them, but one alone in a page that loads beside
+    // the one being watched (`?warm`).
     EM_JS(int, ReadersFor, (int most), {
-        const cores = navigator.hardwareConcurrency || 4;
-        const modest = navigator.deviceMemory && navigator.deviceMemory < 8;
-        const beside = new URLSearchParams(location.search).has('warm');
-        return Math.max(1, Math.min(modest || beside ? 1 : most, Math.floor(cores / 4)));
+        if (new URLSearchParams(location.search).has('warm')) return 1;
+        return Math.max(2, Math.min(most, Math.floor((navigator.hardwareConcurrency || 4) / 4)));
     });
 
     void StartWebReader() {
         readers.SetCount(static_cast<std::size_t>(ReadersFor(static_cast<int>(MostReaders))));
-        const auto all = readers.Readers();
-        for (auto& reader : all)
-            StartReaderHost(Address(&reader.transport), &reader == &all.front());
+        StartReaderHost(Address(&readers.Readers().front().transport), sizeof(Pool::Reader), static_cast<int>(readers.Count()));
     }
 
     std::filesystem::path CookedFolder() {
         return "/game/ChaosGame/CookedPCConsole";
-    }
-
-    // The first reader's host reports it once that reader has started.
-    std::uint64_t ReaderStamp() {
-        Mailbox& box = readers.Readers().front().transport;
-        while (!box.ready.load())
-            emscripten_futex_wait(&box.ready, 0, 1000);
-        return static_cast<std::uint64_t>(box.stampHigh) << 32 | box.stampLow;
     }
 
     Session::Session(Events events, std::size_t) : events_(std::move(events)) {}

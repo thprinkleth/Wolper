@@ -13,9 +13,9 @@ crate-type = ["staticlib"]
 tempest-assets = { path = "../../../ext/tempest/crates/tempest-assets" }
 tempest-upk = { path = "../../../ext/tempest/crates/tempest-upk" }
 serde_json = { version = "1", features = ["preserve_order"] }
-libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"] }
 
 [target.'cfg(windows)'.dependencies]
+libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"] }
 # v2: v3 frees its main heap when the thread that loaded the DLL exits (Tempest loads mods from a short-lived
 # thread), and the next thread given that thread's TEB crashes on its first allocation.
 mimalloc = { version = "0.1", default-features = false, features = ["v2"] }

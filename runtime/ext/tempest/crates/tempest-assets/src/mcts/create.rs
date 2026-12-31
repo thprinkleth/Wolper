@@ -598,7 +598,7 @@ impl Workspace {
         let label_fields: Vec<u16> = ["REFERENCE_NAME", "NAME", "DESCRIPTION"].iter().filter_map(|n| self.tokens.token(n)).collect();
         let mut out: Vec<J> = Vec::new();
         #[allow(clippy::too_many_arguments)]
-        fn walk(ws: &Workspace, row: &Row, path: &mut Vec<(String, usize)>, value: u64, matches: &dyn Fn(&str) -> bool, labels: &[u16], out: &mut Vec<J>) {
+        fn walk(ws: &Workspace, row: &Row, path: &mut Vec<(u16, usize)>, value: u64, matches: &dyn Fn(&str) -> bool, labels: &[u16], out: &mut Vec<J>) {
             if out.len() >= 500 {
                 return;
             }
@@ -608,12 +608,12 @@ impl Workspace {
                         let name = ws.tokens.name(*t);
                         if matches(&name) {
                             let label = labels.iter().find_map(|l| row.str(*l)).unwrap_or("");
-                            out.push(json!({ "path": path.iter().map(|(t, i)| json!([t, i])).collect::<Vec<_>>(), "field": name, "label": label }));
+                            out.push(json!({ "path": path.iter().map(|(t, i)| json!([ws.tokens.name(*t), i])).collect::<Vec<_>>(), "field": name, "label": label }));
                         }
                     }
                     Value::Rows(rows) => {
                         for (i, r) in rows.iter().enumerate() {
-                            path.push((ws.tokens.name(*t).to_string(), i));
+                            path.push((*t, i));
                             walk(ws, r, path, value, matches, labels, out);
                             path.pop();
                         }
