@@ -222,6 +222,7 @@ set(WOLPER_RUNTIME_COMMON_SOURCES
     "${WOLPER_RUNTIME_ROOT}/src/Game/GameContext.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Game/SkeletalPose.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Game/EngineTls.cpp"
+    "${WOLPER_RUNTIME_ROOT}/src/Game/FireModes.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Game/GameArtLoader.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Game/GamePackage.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Game/LoadoutCatalogue.cpp"
