@@ -78,10 +78,9 @@ namespace UpkTool {
         wolper_upk_limit(threads, keptBytes);
     }
 
-    // A second reader took a first load of a match from 11 s to about 8, a third with more threads calling to about
-    // 7.5; a fourth gave nothing more. Each reads the packages the others' depend on again, so three do 17 s of
-    // reading where one does 10.
-    struct Session::Pool : ReaderPool<void*, 3> {};
+    // A first load of a match took 7.3 s with one reader, 4.9 with two, 4.2 with three and 3.7 with four; six gave
+    // nothing more.
+    struct Session::Pool : ReaderPool<void*, 4> {};
 
     Session::Session(Events events, std::size_t readers) : events_(std::move(events)), readers_(std::make_unique<Pool>()) {
         readers_->SetCount(readers);

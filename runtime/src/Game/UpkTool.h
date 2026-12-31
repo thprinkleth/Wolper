@@ -54,9 +54,9 @@ namespace UpkTool {
     public:
         // Lines that answer no call: the readers' progress reports, on whichever thread is calling.
         using Events = std::function<void(const nlohmann::json& line)>;
-        // `readers` side by side, three at most, each started by the first call that finds the others busy, and each
-        // taking over a gigabyte more while a match's files are read. The browser's are the page's, however many a
-        // session asks for.
+        // `readers` side by side, four at most, each started by the first call that finds the others busy, and each
+        // taking about half a gigabyte more while a match's files are read. The browser's are the page's, however many
+        // a session asks for.
         explicit Session(Events events = {}, std::size_t readers = 1);
         ~Session();
         Session(const Session&) = delete;
