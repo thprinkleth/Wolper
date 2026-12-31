@@ -7,6 +7,17 @@
 #include <cstring>
 #include <format>
 
+// wgpuRenderPassEncoderSetBindGroup hands the browser the whole heap to read the offsets from, and Firefox throws at
+// a view of more than 2 GB, which a loaded replay's memory is. The throw ended the frames: the picture stopped for good.
+EM_JS_DEPS(bind_group, "$WebGPU")
+EM_JS(void, SetBindGroupAt, (WGPURenderPassEncoder pass, std::uint32_t index, WGPUBindGroup group, const std::uint32_t* offsets, std::size_t count), {
+    const own = Module.bindGroupOffsets = Module.bindGroupOffsets || new Uint32Array(64);
+    const from = offsets >>> 2;
+    for (let i = 0; i < count; i++)
+        own[i] = HEAPU32[from + i];
+    WebGPU.getJsObject(pass >>> 0).setBindGroup(index, WebGPU.getJsObject(group >>> 0), own, 0, count);
+});
+
 namespace D3D11Web {
     namespace {
         constexpr std::uint64_t UniformRingBytes = 8u << 20;
@@ -1632,7 +1643,7 @@ namespace D3D11Web {
                 groupOffsets_.push_back(buffer ? static_cast<std::uint32_t>(Place(buffer, stage.constantSizes[k]).offset) : static_cast<std::uint32_t>(uniforms_.Tail()));
             }
             if (passGroups_[constantGroup] != made || passOffsets_[constantGroup] != groupOffsets_) {
-                wgpuRenderPassEncoderSetBindGroup(pass_, constantGroup, made, groupOffsets_.size(), groupOffsets_.data());
+                SetBindGroupAt(pass_, constantGroup, made, groupOffsets_.data(), groupOffsets_.size());
                 passGroups_[constantGroup] = made;
                 passOffsets_[constantGroup] = groupOffsets_;
             }
@@ -1712,7 +1723,7 @@ namespace D3D11Web {
         }
         auto* made = static_cast<WGPUBindGroup>(cached.object);
         if (passGroups_[resourceGroup] != made || passOffsets_[resourceGroup] != offsets) {
-            wgpuRenderPassEncoderSetBindGroup(pass_, resourceGroup, made, offsets.size(), offsets.data());
+            SetBindGroupAt(pass_, resourceGroup, made, offsets.data(), offsets.size());
             passGroups_[resourceGroup] = made;
             passOffsets_[resourceGroup] = offsets;
         }
