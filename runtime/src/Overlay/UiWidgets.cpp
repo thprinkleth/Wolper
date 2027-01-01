@@ -197,9 +197,12 @@ namespace {
         return frame.window == ImGui::GetCurrentWindow() && !frame.inBlock ? &frame : nullptr;
     }
 
+    int g_stackedRows = 0;
+
     // Width of the column for a control that needs `natural` pixels, or 0
     // when the row is too narrow and the control goes under its label.
     float ControlColumn(const float natural) {
+        if (g_stackedRows) return 0.0f;
         // The labels keep at least half the list; wider controls go under
         // their label instead of pushing every control in the list over.
         const float listWidth = ImGui::GetCurrentWindow()->WorkRect.GetWidth();
@@ -1711,6 +1714,14 @@ namespace UiWidgets {
         return (std::max)(0.0f, std::floor(ImGui::GetWindowHeight() - style.WindowPadding.y - Metrics::PageBottomSpacing - style.ItemSpacing.y - ImGui::GetCursorPosY()));
     }
 
+    StackedRows::StackedRows() {
+        ++g_stackedRows;
+    }
+
+    StackedRows::~StackedRows() {
+        --g_stackedRows;
+    }
+
     Region::Region(const ImVec2 position, const float width) : m_window(ImGui::GetCurrentWindow()), m_position(position), m_indent(m_window->DC.Indent.x), m_contentRight(m_window->ContentRegionRect.Max.x), m_workRight(m_window->WorkRect.Max.x) {
         m_window->DC.Indent.x = position.x - m_window->Pos.x - m_window->DC.ColumnsOffset.x;
         m_window->ContentRegionRect.Max.x = position.x + width;
@@ -2429,7 +2440,7 @@ namespace UiWidgets {
         const bool stacked = column <= 0.0f;
         float width = column;
         if (stacked) {
-            width = (std::max)(natural, available * 0.6f);
+            width = (std::max)(natural, g_stackedRows ? available : available * 0.6f);
             if (SectionFrame* section = CurrentSection()) {
                 section->stackedWidest = (std::max)(section->stackedWidest, width);
                 width = (std::max)(width, section->stackedWidth);
@@ -2453,7 +2464,7 @@ namespace UiWidgets {
         if (!label || !strId) return false;
         ImGui::PushID(strId);
         const float column = ControlColumn(kHotkeyButtonWidth);
-        const float width = column > 0.0f ? column : kHotkeyButtonWidth;
+        const float width = column > 0.0f ? column : g_stackedRows ? ImGui::GetContentRegionAvail().x : kHotkeyButtonWidth;
         const RowText text = LabelWithInfo(label, help);
         const ImVec2 control = LayoutRow(text, 0.0f, width, ImGui::GetFrameHeight(), column <= 0.0f, true);
         const KeySlot slot{label, &value};

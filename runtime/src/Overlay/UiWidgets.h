@@ -145,6 +145,15 @@ namespace UiWidgets {
         float m_contentRight;
         float m_workRight;
     };
+    // While it exists, every slider, segmented control and key stands under its
+    // label and fills the width, for settings in columns rather than in lists.
+    class StackedRows {
+    public:
+        StackedRows();
+        ~StackedRows();
+        StackedRows(const StackedRows&) = delete;
+        StackedRows& operator=(const StackedRows&) = delete;
+    };
 
     // One material for every panel floating over the game: the window surface
     // at `opacity` with a hairline edge. Push before the panel's Begin and pop

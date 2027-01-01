@@ -81,6 +81,8 @@ controls.
   their own size at the right edge. A control wider than half the list goes
   under its label, and then every slider, segmented control, and key in every
   list of that width goes under its label too, so the lists keep one layout.
+  Settings in narrow columns, such as under a drawing of what they do, have
+  `StackedRows` around them: each control under its label, as wide as the column.
 - A switch row toggles from anywhere on the row. Actions that belong to a
   list, such as Add profile or Sign out, are `ActionRow`s in that list.
 - An action on a list row that can't be undone, such as deleting a saved
@@ -93,7 +95,7 @@ controls.
   second, and its tooltip names what goes, how much and what goes with it.
   Kinds that a player may want to keep apart, such as recordings and stats,
   are rows of their own. What the game or Wolper itself needs to work is left
-  out.
+  out. A page that shows those sizes anyway has the Delete beside them instead.
 - Free-form content inside a list (a picker, a preview, a set of tiles) goes
   in `BeginBlock` / `EndBlock`. Content that is not a list goes in a card
   (`BeginCard`) under a `SectionHeader`.
