@@ -93,6 +93,9 @@ struct ImGui_ImplWGPU_RenderState
     WGPURenderPassEncoder       RenderPassEncoder;
 };
 
+// Wolper: for a draw callback. What is drawn next adds its light to what is under it, until turned off again.
+IMGUI_IMPL_API void ImGui_ImplWGPU_SetAdditiveBlend(bool additive);
+
 //-------------------------------------------------------------------------
 // Internal Helpers
 // Those are currently used by our example applications.

@@ -127,6 +127,7 @@ struct ImGui_ImplWGPU_Data
     WGPUTextureFormat       renderTargetFormat = WGPUTextureFormat_Undefined;
     WGPUTextureFormat       depthStencilFormat = WGPUTextureFormat_Undefined;
     WGPURenderPipeline      pipelineState = nullptr;
+    WGPURenderPipeline      additivePipelineState = nullptr; // Wolper: ImGui_ImplWGPU_SetAdditiveBlend.
 
     RenderResources         renderResources;
     FrameResources*         pFrameResources = nullptr;
@@ -565,6 +566,14 @@ void ImGui_ImplWGPU_RenderDrawData(ImDrawData* draw_data, WGPURenderPassEncoder 
     platform_io.Renderer_RenderState = nullptr;
 }
 
+// Wolper
+void ImGui_ImplWGPU_SetAdditiveBlend(bool additive)
+{
+    ImGui_ImplWGPU_Data* bd = ImGui_ImplWGPU_GetBackendData();
+    ImGui_ImplWGPU_RenderState* render_state = (ImGui_ImplWGPU_RenderState*)ImGui::GetPlatformIO().Renderer_RenderState;
+    wgpuRenderPassEncoderSetPipeline(render_state->RenderPassEncoder, additive ? bd->additivePipelineState : bd->pipelineState);
+}
+
 static void ImGui_ImplWGPU_DestroyTexture(ImTextureData* tex)
 {
     if (ImGui_ImplWGPU_Texture* backend_tex = (ImGui_ImplWGPU_Texture*)tex->BackendUserData)
@@ -806,6 +815,12 @@ bool ImGui_ImplWGPU_CreateDeviceObjects()
 
     bd->pipelineState = wgpuDeviceCreateRenderPipeline(bd->wgpuDevice, &graphics_pipeline_desc);
 
+    // Wolper: the same pipeline, adding its colour to what is under it.
+    blend_state.alpha.srcFactor = WGPUBlendFactor_Zero;
+    blend_state.alpha.dstFactor = WGPUBlendFactor_One;
+    blend_state.color.dstFactor = WGPUBlendFactor_One;
+    bd->additivePipelineState = wgpuDeviceCreateRenderPipeline(bd->wgpuDevice, &graphics_pipeline_desc);
+
     ImGui_ImplWGPU_CreateUniformBuffer();
 
     // Create sampler
@@ -848,6 +863,7 @@ void ImGui_ImplWGPU_InvalidateDeviceObjects()
         return;
 
     SafeRelease(bd->pipelineState);
+    SafeRelease(bd->additivePipelineState);
     SafeRelease(bd->renderResources);
 
     // Destroy all textures
