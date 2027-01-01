@@ -145,6 +145,18 @@ if(NOT TARGET WolperMimalloc)
         MSVC_RUNTIME_LIBRARY "MultiThreaded"
         FOLDER "Wolper/Dependencies")
 endif()
+# The H.264 encoder, built only for products that link it: it needs Media
+# Foundation, which the other products don't load.
+if(NOT TARGET WolperVideoEncoder)
+    add_library(WolperVideoEncoder STATIC EXCLUDE_FROM_ALL
+        "${WOLPER_RUNTIME_ROOT}/src/Platform/VideoEncoder.cpp")
+    target_compile_definitions(WolperVideoEncoder PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(WolperVideoEncoder PRIVATE /std:c++20 /W4 /EHsc /Gy /Gw /GR-)
+    target_link_libraries(WolperVideoEncoder PUBLIC d3d11 mfplat mfuuid ole32)
+    set_target_properties(WolperVideoEncoder PROPERTIES
+        MSVC_RUNTIME_LIBRARY "MultiThreaded"
+        FOLDER "Wolper/Dependencies")
+endif()
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/WolperLzma.cmake")
 # Tempest's game-file reader (ext/tempest) and UpkTool, which calls it, built
 # only for products that link it. Cargo builds the reader from src/Game/upk;
