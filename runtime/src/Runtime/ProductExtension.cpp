@@ -354,6 +354,12 @@ namespace ProductExtension {
         });
     }
 
+    void OnFrameDrawn(const ProductPresentFrame& frame) {
+        ForEachReady([&](const ProductExtensionApi& api) {
+            if (api.onFrameDrawn) api.onFrameDrawn(&frame);
+        });
+    }
+
     void OnResize() {
         ForEachReady([](const ProductExtensionApi& api) {
             if (api.onResize) api.onResize();

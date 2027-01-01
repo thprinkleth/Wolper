@@ -448,6 +448,7 @@ HRESULT __stdcall HookRuntime::HookedPresent(IDXGISwapChain* swapChain, UINT syn
 
     BeginPresent({sizeof(ProductPresentFrame), {ProductRenderer::D3D11, g_d3d11.device.Get()}, window, swapChain, syncInterval});
     DrawD3D11Overlay(swapChain);
+    ProductExtension::OnFrameDrawn(g_scheduledFrame);
     const HRESULT result = originalPresent(swapChain, syncInterval, flags | TearingPresentFlag(swapChain, syncInterval));
     productFrameDrawn = false;
     return result;
@@ -509,6 +510,7 @@ HRESULT __stdcall HookRuntime::HookedPresent9(IDirect3DDevice9* device, const RE
 
     BeginPresent({sizeof(ProductPresentFrame), {ProductRenderer::D3D9, device}, window, nullptr, g_d3d9.syncInterval});
     DrawD3D9Overlay(device);
+    ProductExtension::OnFrameDrawn(g_scheduledFrame);
     const HRESULT result = originalPresent9(device, sourceRect, destinationRect, destinationWindow, dirtyRegion);
     productFrameDrawn = false;
     return result;

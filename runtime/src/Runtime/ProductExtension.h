@@ -84,6 +84,8 @@ struct ProductExtensionApi {
     std::uint32_t(__cdecl* renderTab)(ImGuiContext*, int, ImGuiMemAllocFunc, ImGuiMemFreeFunc, void*);
     std::uint32_t(__cdecl* renderKeybinds)(ImGuiContext*, int, ImGuiMemAllocFunc, ImGuiMemFreeFunc, void*);
     void(__cdecl* onRenderFrame)(const ProductPresentFrame*);
+    // The overlay is drawn: the back buffer is what the player is about to see.
+    void(__cdecl* onFrameDrawn)(const ProductPresentFrame*);
 };
 
 // One loaded Wolper module, from its WolperQueryModule export.
@@ -99,7 +101,7 @@ struct ProductModuleApi {
 using QueryProductModuleFn = const ProductModuleApi*(__cdecl*)();
 
 namespace ProductExtension {
-    inline constexpr std::uint32_t ApiVersion = 11;
+    inline constexpr std::uint32_t ApiVersion = 12;
     inline constexpr std::uint32_t Rendered = 1u << 0;
     inline constexpr std::uint32_t Rebinding = 1u << 1;
     inline constexpr std::uint32_t CloseMenu = 1u << 2;
@@ -133,6 +135,7 @@ namespace ProductExtension {
 
     void OnRenderFrame(const ProductPresentFrame& frame);
     void OnPresent(const ProductPresentFrame& frame);
+    void OnFrameDrawn(const ProductPresentFrame& frame);
     void OnResize();
     bool HandleWndProc(UINT message, WPARAM wParam, LPARAM lParam);
 
