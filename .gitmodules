@@ -16,3 +16,6 @@
 [submodule "runtime/products/loadouts"]
 	path = runtime/products/loadouts
 	url = ../Wolper-Loadouts
+[submodule "runtime/products/clips"]
+	path = runtime/products/clips
+	url = ../Wolper-Clips

@@ -36,8 +36,8 @@ namespace OverlayMenuSections {
         // whichever products are installed. Every colour carries a white
         // glyph.
         constexpr ImU32 kTileColors[] = {
-            IM_COL32(126, 126, 134, 255), IM_COL32(232, 72, 64, 255), IM_COL32(88, 86, 214, 255),  IM_COL32(48, 160, 190, 255), IM_COL32(10, 122, 240, 255), IM_COL32(46, 170, 82, 255), IM_COL32(236, 132, 20, 255), IM_COL32(232, 56, 98, 255),
-            IM_COL32(32, 150, 176, 255),  IM_COL32(94, 92, 220, 255), IM_COL32(170, 120, 70, 255), IM_COL32(164, 76, 206, 255), IM_COL32(60, 140, 120, 255), IM_COL32(0, 160, 150, 255), IM_COL32(200, 90, 150, 255), IM_COL32(196, 136, 36, 255),
+            IM_COL32(126, 126, 134, 255), IM_COL32(232, 72, 64, 255),  IM_COL32(88, 86, 214, 255),  IM_COL32(48, 160, 190, 255), IM_COL32(10, 122, 240, 255), IM_COL32(46, 170, 82, 255),  IM_COL32(236, 132, 20, 255), IM_COL32(232, 56, 98, 255),  IM_COL32(32, 150, 176, 255),
+            IM_COL32(94, 92, 220, 255),   IM_COL32(170, 120, 70, 255), IM_COL32(164, 76, 206, 255), IM_COL32(60, 140, 120, 255), IM_COL32(0, 160, 150, 255),  IM_COL32(200, 90, 150, 255), IM_COL32(196, 136, 36, 255), IM_COL32(150, 84, 130, 255),
         };
         // A product without a page has no icon in the dock and takes a colour no page has.
         ImU32 TileColor(const int id) {

@@ -14,6 +14,7 @@ Each product is its own repository, at `runtime/products/<product>`. Clone with
 
 | Product | Repository | Output | Contents |
 | --- | --- | --- | --- |
+| Clips | [Wolper-Clips](https://github.com/thprinkleth/Wolper-Clips) | `WolperClips.dll` | Video clips of kills, deaths and the last seconds |
 | Crosshair | [Wolper-Crosshair](https://github.com/thprinkleth/Wolper-Crosshair) | `WolperCrosshair.dll` | Crosshair and its designer |
 | Loadouts | [Wolper-Loadouts](https://github.com/thprinkleth/Wolper-Loadouts) | `WolperLoadouts.dll` | Card loadouts stored in Wolper, copied to and from your account |
 | Match Ledger | [Wolper-MatchLedger](https://github.com/thprinkleth/Wolper-MatchLedger) | `WolperMatchLedger.dll` | Match statistics, saved history, replay and play of the game |
