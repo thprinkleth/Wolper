@@ -144,6 +144,7 @@ namespace VideoEncoder {
             Set(settings.Get(), CODECAPI_AVEncCommonMeanBitRate, format.bitsPerSecond);
             Set(settings.Get(), CODECAPI_AVEncMPVGOPSize, static_cast<UINT32>(framesPerKey));
             if (!format.mayReorder) Set(settings.Get(), CODECAPI_AVEncMPVDefaultBPictureCount, 0);
+            if (format.light) Set(settings.Get(), CODECAPI_AVEncCommonQualityVsSpeed, 0);
         }
 
         ComPtr<IMFMediaType> encoded;

@@ -26,6 +26,8 @@ namespace VideoEncoder {
         // Leaves B-pictures to the encoder, which then may hand pictures over in another order than they are shown in.
         // Otherwise it makes none.
         bool mayReorder = false;
+        // Spends as little of the graphics card on each picture as the encoder can. They look hardly worse for it.
+        bool light = false;
     };
 
     // A media type of the format's size and rate, its colours in BT.709 at studio range.
