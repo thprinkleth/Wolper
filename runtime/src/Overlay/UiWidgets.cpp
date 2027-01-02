@@ -1850,6 +1850,24 @@ namespace UiWidgets {
                     draw->PathStroke(glyph, 0, 1.7f);
                     break;
                 }
+                case Icon::Copy: {
+                    // A sheet in front of another, of which only what sticks out is drawn.
+                    constexpr float turn = std::numbers::pi_v<float>;
+                    const float sheet = std::round(extent * 0.27f);
+                    const float offset = std::round(extent * 0.1f);
+                    const float corner = extent * 0.05f;
+                    const ImVec2 back(std::floor(center.x - (sheet + offset) * 0.5f) + 0.5f, std::floor(center.y - (sheet + offset) * 0.5f) + 0.5f);
+                    const ImVec2 front(back.x + offset, back.y + offset);
+                    draw->AddRect(ImVec2(front.x - 0.5f, front.y - 0.5f), ImVec2(front.x + sheet + 0.5f, front.y + sheet + 0.5f), glyph, corner, 0, 1.6f);
+                    draw->PathArcTo(ImVec2(back.x + corner, back.y + sheet - corner), corner, turn * 0.5f, turn);
+                    draw->PathArcTo(ImVec2(back.x + corner, back.y + corner), corner, turn, turn * 1.5f);
+                    draw->PathArcTo(ImVec2(back.x + sheet - corner, back.y + corner), corner, turn * 1.5f, turn * 2.0f);
+                    draw->PathStroke(glyph, 0, 1.6f);
+                    break;
+                }
+                case Icon::Check:
+                    DrawCheck(draw, center, extent * 0.42f, glyph, 2.0f);
+                    break;
                 case Icon::Close:
                 default: {
                     const float arm = extent * 0.15f;

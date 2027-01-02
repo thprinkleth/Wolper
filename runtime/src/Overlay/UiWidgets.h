@@ -34,6 +34,8 @@ namespace UiWidgets {
         Close,
         Undo,
         Redo,
+        Copy,
+        Check,
     };
 
     // Where a key works, so that two actions on one key are only told apart where both would answer to it.
