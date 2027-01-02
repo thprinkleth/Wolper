@@ -1,8 +1,10 @@
 #include "Audience.h"
 
+#include <algorithm>
 #include <cstdint>
 
 #include "ext/imgui/imgui_internal.h"
+#include "src/Overlay/UiColor.h"
 
 namespace {
     using Audience::Who;
@@ -16,6 +18,31 @@ namespace {
 
     void AddMark(ImDrawList* draw, const std::uintptr_t who) {
         draw->AddCallback(Mark, reinterpret_cast<void*>(who));
+    }
+
+    // Who sees what follows it. 0 for a command that is no mark.
+    std::uintptr_t MarkOf(const ImDrawCmd& command) {
+        const auto mark = reinterpret_cast<std::uintptr_t>(command.UserCallbackData);
+        return command.UserCallback && mark >= kEveryone && mark <= kViewers ? mark : 0;
+    }
+
+    void Copy(const ImDrawList& from, const ImDrawCmd& command, ImDrawList& to, const float opacity) {
+        const ImDrawIdx* const indices = from.IdxBuffer.Data + command.IdxOffset;
+        const auto [lowest, highest] = std::minmax_element(indices, indices + command.ElemCount);
+        const ImDrawIdx first = *lowest;
+        const int vertices = *highest - first + 1;
+        to.PushClipRect(ImVec2(command.ClipRect.x, command.ClipRect.y), ImVec2(command.ClipRect.z, command.ClipRect.w));
+        to.PushTexture(command.TexRef);
+        to.PrimReserve(static_cast<int>(command.ElemCount), vertices);
+        const unsigned int base = to._VtxCurrentIdx;
+        for (unsigned int index = 0; index < command.ElemCount; ++index)
+            to.PrimWriteIdx(static_cast<ImDrawIdx>(base + indices[index] - first));
+        for (int index = 0; index < vertices; ++index) {
+            const ImDrawVert& vertex = from.VtxBuffer[static_cast<int>(command.VtxOffset) + first + index];
+            to.PrimWriteVtx(vertex.pos, vertex.uv, UiColor::ScaleAlpha(vertex.col, opacity));
+        }
+        to.PopTexture();
+        to.PopClipRect();
     }
 
     bool BelongsTo(const ImGuiWindow* window, const ImGuiWindow* ancestor) {
@@ -41,6 +68,19 @@ namespace Audience {
         ImGui::Dummy(ImVec2(NameWidth(names, [](const char* name) { return ImGui::CalcTextSize(name).x; }), ImGui::GetTextLineHeight()));
     }
 
+    void Share(ImDrawList& list, ImDrawList* overlay, const float opacity) {
+        std::uintptr_t who = kEveryone;
+        for (ImDrawCmd& command : list.CmdBuffer) {
+            if (const std::uintptr_t mark = MarkOf(command)) who = mark;
+            if (who == kEveryone || command.UserCallback || !command.ElemCount) continue;
+            if (overlay) {
+                const Only only(overlay, who == kPlayer ? Who::Player : Who::Viewers);
+                Copy(list, command, *overlay, opacity);
+            }
+            if (overlay || who == kPlayer) command.ElemCount = 0;
+        }
+    }
+
     Seen::Seen(ImDrawData& data, const Who who, const char* hiddenWindow) : data_(data), lists_(data.CmdLists) {
         if (const ImGuiWindow* const hidden = hiddenWindow ? ImGui::FindWindowByName(hiddenWindow) : nullptr; hidden && hidden->Active) {
             for (const ImGuiWindow* const window : GImGui->Windows)
@@ -54,8 +94,7 @@ namespace Audience {
         for (ImDrawList* const list : data_.CmdLists) {
             bool seen = true;
             for (ImDrawCmd& command : list->CmdBuffer) {
-                const auto mark = reinterpret_cast<std::uintptr_t>(command.UserCallbackData);
-                if (command.UserCallback && mark >= kEveryone && mark <= kViewers) {
+                if (const std::uintptr_t mark = MarkOf(command)) {
                     seen = mark != others;
                 } else if (!seen && command.ElemCount) {
                     leftOut_.emplace_back(&command, command.ElemCount);

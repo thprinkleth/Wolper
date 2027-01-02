@@ -50,6 +50,7 @@ add_library(WolperWebRuntime STATIC
     "${WOLPER_RUNTIME_ROOT}/src/Game/GamePackage.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Game/LoadoutCatalogue.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Input/InputBinding.cpp"
+    "${WOLPER_RUNTIME_ROOT}/src/Overlay/Audience.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/ChampionPortraitsWeb.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/HudCard.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/OverlayMenuTheme.cpp"

@@ -66,6 +66,10 @@ namespace Audience {
     // A name at the cursor, as ImGui's own text.
     void NameText(const StreamerMode::Names& names);
 
+    // For a list that is drawn on the game's own screen, which looks the same to both: what only one of them sees goes
+    // into `overlay` instead, `opacity` as strong. Without one it stays, as viewers see it.
+    void Share(ImDrawList& list, ImDrawList* overlay, float opacity = 1.0f);
+
     // Overlay owner only: leaves out of the draw data what they don't see, as long as this exists.
     class Seen {
     public:
