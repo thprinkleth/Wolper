@@ -10,7 +10,9 @@
 #include <shared_mutex>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 #include <windows.h>
 
@@ -125,6 +127,15 @@ namespace {
     // first round collects them along with the names, and HideEarlierTexts follows it.
     bool g_firstSweep = true;
     std::vector<Tracked> g_earlierTexts;
+    // Game thread only. The text fields that show a stand-in, with what the game put into each, which it shows again
+    // once Streamer mode goes off.
+    struct MaskedText {
+        std::string meant;
+        std::string shown;
+        bool html = false;
+    };
+    std::unordered_map<const void*, MaskedText> g_maskedTexts;
+    std::size_t g_unmaskIndex = 0;
 
     unsigned char Fold(const unsigned char byte) {
         return byte >= 'A' && byte <= 'Z' ? static_cast<unsigned char>(byte + ('a' - 'A')) : byte;
@@ -244,6 +255,12 @@ namespace {
         std::string utf8(static_cast<std::size_t>(size), '\0');
         WideCharToMultiByte(CP_UTF8, 0, wide, length, utf8.data(), size, nullptr, nullptr);
         return utf8;
+    }
+
+    std::wstring Wide(const std::string_view utf8) {
+        std::wstring wide(utf8.size(), L'\0');
+        wide.resize(static_cast<std::size_t>(MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), wide.data(), static_cast<int>(wide.size()))));
+        return wide;
     }
 
     std::string FoldedName(const FString& text) {
@@ -665,15 +682,63 @@ namespace {
 
     bool HookedSetTextValue(void* textField, const char* text, const bool html, const bool notifyVariable) {
         std::string masked;
+        bool hidden = false;
         if (text) {
             if (const HiddenField* field = HiddenFieldOf(textField)) {
                 masked = HideFieldText(*field, text, html);
-                return g_setTextValue(textField, masked.c_str(), html, notifyVariable);
+                hidden = true;
+            } else {
+                RefreshOnGameThread();
+                hidden = Mask(text, html, masked);
             }
-            RefreshOnGameThread();
-            if (Mask(text, html, masked)) return g_setTextValue(textField, masked.c_str(), html, notifyVariable);
         }
-        return g_setTextValue(textField, text, html, notifyVariable);
+        if (GetCurrentThreadId() == g_gameThread) {
+            if (hidden)
+                g_maskedTexts.insert_or_assign(textField, MaskedText{text, masked, html});
+            else
+                g_maskedTexts.erase(textField);
+        }
+        return g_setTextValue(textField, hidden ? masked.c_str() : text, html, notifyVariable);
+    }
+
+    // What a field reads as, without line breaks, which markup and GetText tell in different ways.
+    std::string Readable(const std::string_view text, const bool html) {
+        constexpr std::array<std::pair<std::string_view, char>, 3> references{{{"&lt;", '<'}, {"&gt;", '>'}, {"&amp;", '&'}}};
+        std::string readable;
+        for (std::size_t index = 0; index < text.size();) {
+            const std::size_t markup = html ? MarkupLength(text, index) : 0;
+            if (markup) {
+                const auto reference = std::ranges::find(references, text.substr(index, markup), &std::pair<std::string_view, char>::first);
+                if (reference != references.end()) readable.push_back(reference->second);
+            } else if (text[index] != '\r' && text[index] != '\n') {
+                readable.push_back(text[index]);
+            }
+            index += (std::max)(markup, std::size_t{1});
+        }
+        return readable;
+    }
+
+    // While Streamer mode is off: gives the fields that still show a stand-in their own texts back, looking at some of the
+    // objects each frame.
+    void ShowMaskedTexts() {
+        if (g_maskedTexts.empty()) return;
+        auto& objects = UObject::GetGlobalObjects();
+        const std::size_t count = objects.Num();
+        const std::size_t end = (std::min)(count, g_unmaskIndex + kFirstSweepObjectsPerFrame);
+        for (; g_unmaskIndex < end; ++g_unmaskIndex) {
+            UObject* const object = objects.GetByIndex(g_unmaskIndex);
+            if (!object || object->Class != UGFxObject::StaticClass()) continue;
+            auto* const field = static_cast<UGFxObject*>(object);
+            const auto masked = g_maskedTexts.extract(DisplayObjectOf(*field));
+            if (!masked) continue;
+            const MaskedText& text = masked.mapped();
+            const FString now = field->GetText();
+            if (!now.IsValid() || Readable(Utf8(now.c_str(), static_cast<int>(wcslen(now.c_str()))), false) != Readable(text.shown, text.html)) continue;
+            field->SetText(FString(Wide(text.meant).c_str()), nullptr);
+        }
+        if (g_unmaskIndex < count) return;
+        g_maskedTexts.clear();
+        g_unmaskIndex = 0;
     }
 
     void HookedAppendText(void* document, const char* text, const std::size_t length) {
@@ -700,8 +765,7 @@ namespace {
         RefreshOnGameThread();
         std::string masked;
         if (!Mask(Utf8(wide, static_cast<int>(wcslen(wide))), false, masked)) return draw(canvas, x, y, text, font, color, scale);
-        std::wstring maskedWide(masked.size(), L'\0');
-        maskedWide.resize(static_cast<std::size_t>(MultiByteToWideChar(CP_UTF8, 0, masked.data(), static_cast<int>(masked.size()), maskedWide.data(), static_cast<int>(maskedWide.size()))));
+        const std::wstring maskedWide = Wide(masked);
         const FString shown(maskedWide.c_str());
         return draw(canvas, x, y, &shown, font, color, scale);
     }
@@ -774,8 +838,10 @@ namespace StreamerModeHook {
     void Update(const bool enabled, const StreamerMode::Options& options) {
         if (!enabled) {
             if (g_installed) Remove();
+            ShowMaskedTexts();
             return;
         }
+        g_unmaskIndex = 0;
         g_gameThread = GetCurrentThreadId();
         if (!g_installed && !Install()) return;
         if (options.hideOthers != g_options.hideOthers || options.hideFriends != g_options.hideFriends) g_nextRescan = 0;
