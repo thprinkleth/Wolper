@@ -95,7 +95,7 @@ rebuilding unless they change packaging inputs.
 `<product>-v<version>` tag for each. Run it only when asked to release. The tag makes CI build the product from public
 code, sign it, and upload it to the mod website, where it goes live. A product whose manifest names a `PRIVATE_PART`
 would lack that part: the script builds and uploads it itself, which needs the private part and the signing key, and CI
-only keeps an unsigned package with the run. The release notes are the `## <version>` section of the product's
+signs its own package but only keeps it with the run. The release notes are the `## <version>` section of the product's
 `CHANGELOG.md`. A first version also needs `SUMMARY.txt` beside it, one line about the mod of at most 140 characters.
 
 The `web` preset (emscripten, `EMSDK` set; `cmake --preset web` then `cmake --build --preset web`) builds the

@@ -97,8 +97,7 @@ jobs:
   publish:
     name: Sign and publish
     needs: windows
-    # A package built here lacks the private part, so release-tempest.ps1 publishes those.
-    if: github.event_name == 'push' && needs.windows.outputs.has-private-part == 'false'
+    if: github.event_name == 'push'
     runs-on: windows-2022
     timeout-minutes: 15
 
@@ -121,16 +120,26 @@ jobs:
           name: unsigned-packages
           path: output
 
-      - name: Sign and publish
+      - name: Sign
         env:
           SIGNING_KEY: ${{ secrets.TEMPEST_SIGNING_KEY }}
+        run: |
+          $keyPath = "$env:RUNNER_TEMP\signing.key"
+          Set-Content $keyPath $env:SIGNING_KEY
+          & "$env:RUNNER_TEMP\tempest-cli\tempest.exe" mod sign (Get-Item output\*.tempest).FullName --key $keyPath
+
+      - name: Keep the signed package
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: signed-package
+          path: output/*.tempest
+          if-no-files-found: error
+
+      # A package built here lacks the private part, so release-tempest.ps1 publishes those.
+      - name: Publish
+        if: needs.windows.outputs.has-private-part == 'false'
+        env:
           TEMPEST_REPO_KEY: ${{ secrets.TEMPEST_REPO_KEY }}
         run: |
           $product, $version = $env:GITHUB_REF_NAME -split '-v(?=\d)'
-          $package = (Get-Item output\*.tempest).FullName
-          $tempestCli = "$env:RUNNER_TEMP\tempest-cli\tempest.exe"
-          $keyPath = "$env:RUNNER_TEMP\signing.key"
-          Set-Content $keyPath $env:SIGNING_KEY
-          & $tempestCli mod sign $package --key $keyPath
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          .\tools\Publish-Package.ps1 $product $version $package -TempestCliPath $tempestCli
+          .\tools\Publish-Package.ps1 $product $version (Get-Item output\*.tempest).FullName -TempestCliPath "$env:RUNNER_TEMP\tempest-cli\tempest.exe"
