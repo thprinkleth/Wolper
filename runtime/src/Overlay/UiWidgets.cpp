@@ -81,6 +81,11 @@ namespace {
         return std::round(FontSize() * 1.2f);
     }
 
+    // Between the facts of a line of text `size` high.
+    float FactGap(const float size) {
+        return size * 0.9f;
+    }
+
     // Wrap prose at a readable measure on wide windows.
     float ProseWidth(const float available) {
         return (std::max)(1.0f, (std::min)(available, FontSize() * 46.0f));
@@ -1239,14 +1244,13 @@ namespace UiWidgets {
             ImFont* strong = OverlayMenuTheme::StrongFont();
             const float fontSize = FontSize();
             const char* view = views.labels[*views.selected];
-            constexpr const char* kSeparator = "\xC2\xB7";
-            const float gap = std::round(fontSize * 0.35f);
-            const float padding = std::round(fontSize * 0.6f);
+            const float gap = std::round(fontSize * 0.5f);
             const float chevron = std::round(fontSize * 0.55f);
-            const float titleWidth = TextWidth(strong, fontSize, title);
-            const float separatorWidth = TextWidth(ImGui::GetFont(), fontSize, kSeparator);
+            const float titleWidth = std::ceil(TextWidth(strong, fontSize, title));
             const float viewWidth = TextWidth(ImGui::GetFont(), fontSize, view);
-            const ImVec2 size(std::ceil(padding * 2.0f + titleWidth + gap + separatorWidth + gap + viewWidth + gap * 1.5f + chevron), height);
+            // The view stands on a surface of its own after the page's name.
+            const float viewLeft = titleWidth + std::round(fontSize * 0.65f);
+            const ImVec2 size(std::ceil(viewLeft + gap + viewWidth + gap + chevron + gap), height);
             const float lift = OverlayMenuTheme::ReduceMotion() ? 0.0f : (1.0f - reveal) * 6.0f;
             const ImVec2 position(std::floor(menu->Pos.x + (menu->Size.x - size.x) * 0.5f), std::floor(menu->Pos.y + (toolbarHeight - height) * 0.5f + lift));
 
@@ -1265,20 +1269,17 @@ namespace UiWidgets {
             if (ImGui::IsItemActivated()) UiFeedback::Play(UiFeedback::Sound::Click);
             if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             ImDrawList* draw = ImGui::GetWindowDrawList();
-            if (hovered || open) draw->AddRectFilled(position, ImVec2(position.x + size.x, position.y + size.y), Col(Palette::FillHover), Metrics::ControlRounding);
             const float textY = std::floor(position.y + (height - fontSize) * 0.5f);
-            float x = position.x + padding;
-            draw->AddText(strong, fontSize, ImVec2(x, textY), Col(Palette::Text), title);
-            x += titleWidth + gap;
-            draw->AddText(ImGui::GetFont(), fontSize, ImVec2(x, textY), Col(Palette::TextMuted), kSeparator);
-            x += separatorWidth + gap;
-            draw->AddText(ImGui::GetFont(), fontSize, ImVec2(x, textY), Col(Palette::TextMuted), view);
-            x += viewWidth + gap * 1.5f;
-            DrawChevronDown(draw, ImVec2(x + chevron * 0.5f, position.y + height * 0.5f + 1.0f), chevron, Col(Palette::TextMuted));
+            draw->AddText(strong, fontSize, ImVec2(position.x, textY), Col(Palette::Text), title);
+            const float viewInset = std::round(height * 0.08f);
+            draw->AddRectFilled(ImVec2(position.x + viewLeft, position.y + viewInset), ImVec2(position.x + size.x, position.y + height - viewInset), Col(hovered || open ? Palette::FillHover : Palette::Fill), Metrics::ControlRounding);
+            const float viewX = position.x + viewLeft + gap;
+            draw->AddText(ImGui::GetFont(), fontSize, ImVec2(viewX, textY), Col(Palette::Text), view);
+            DrawChevronDown(draw, ImVec2(viewX + viewWidth + gap + chevron * 0.5f, position.y + height * 0.5f + 1.0f), chevron, Col(Palette::TextMuted));
             ImGui::PopStyleVar();
 
             if (pressed) ImGui::OpenPopup("##viewMenu");
-            const bool changed = ViewMenu(views, ImVec2(position.x + size.x * 0.5f, position.y + size.y + 6.0f));
+            const bool changed = ViewMenu(views, ImVec2(position.x + (viewLeft + size.x) * 0.5f, position.y + size.y + 6.0f));
             ImGui::EndChild();
             ImGui::PopClipRect();
             ImGui::SetCursorScreenPos(cursor);
@@ -1492,6 +1493,34 @@ namespace UiWidgets {
         ImGui::TextUnformatted(text);
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
+    }
+
+    void FactLine(const ImVec2& position, const float width, const std::vector<Fact>& facts, const float scale) {
+        const float size = FontSize() * scale;
+        const float right = position.x + width;
+        ImVec2 at = Floor(position);
+        for (const Fact& fact : facts) {
+            if (fact.text.empty()) continue;
+            const char* end = fact.text.c_str() + fact.text.size();
+            ImFont* font = fact.strong ? OverlayMenuTheme::StrongFont() : ImGui::GetFont();
+            const ImVec2 textSize(TextWidth(font, size, fact.text.c_str(), end), size);
+            // Neither the fact fits nor a letter with the dots after it.
+            if (right - at.x < (std::min)(textSize.x, size * 1.5f)) return;
+            ImGui::PushFont(font, size);
+            ImGui::PushStyleColor(ImGuiCol_Text, fact.color);
+            ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), at, ImVec2(right, at.y + size * 1.4f), right, fact.text.c_str(), end, &textSize);
+            ImGui::PopStyleColor();
+            ImGui::PopFont();
+            at.x += std::ceil(textSize.x + FactGap(size));
+        }
+    }
+
+    float FactLineWidth(const std::vector<Fact>& facts, const float scale) {
+        const float size = FontSize() * scale;
+        float width = 0.0f;
+        for (const Fact& fact : facts)
+            if (!fact.text.empty()) width += std::ceil(TextWidth(fact.strong ? OverlayMenuTheme::StrongFont() : ImGui::GetFont(), size, fact.text.c_str()) + FactGap(size));
+        return (std::max)(0.0f, width - FactGap(size));
     }
 
     void HelpMarker(const char* description) {

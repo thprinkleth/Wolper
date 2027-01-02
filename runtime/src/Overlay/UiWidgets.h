@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
+#include <vector>
 
 #include "ext/imgui/imgui.h"
 
@@ -94,6 +96,17 @@ namespace UiWidgets {
     void SubHeader(const char* text);
     // Wrapped secondary text. Inside a section it becomes a row of its own.
     void Caption(const char* text);
+
+    struct Fact {
+        std::string text;
+        ImU32 color = 0;
+        bool strong = false;
+    };
+    // Facts beside each other on one line of text, `scale` times the body size. The room between them and a tone of
+    // its own for each tell them apart, never a character. Empty ones are left out, and what runs past `width` is cut.
+    void FactLine(const ImVec2& position, float width, const std::vector<Fact>& facts, float scale = 1.0f);
+    float FactLineWidth(const std::vector<Fact>& facts, float scale = 1.0f);
+
     // A small "?" that shows `description` on hover, for text-only lines that
     // have no row to carry an explanation.
     void HelpMarker(const char* description);

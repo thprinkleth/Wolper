@@ -60,10 +60,10 @@ controls.
 - A page opens with `PageHeader`: a large bold title, one sentence about the
   page, and on the right either the product's master switch or a segmented
   choice between the page's views. Once the title scrolls away, its name
-  settles into the toolbar. On a page with views, the toolbar title also
-  names the chosen view ("Performance · Boost") and opens a menu of the
-  views; a view chosen there keeps the page scrolled just below its header,
-  so the menu stays in reach.
+  settles into the toolbar. On a page with views, the chosen view stands
+  beside the name on a lighter surface of its own with a chevron, and a click
+  opens a menu of the views; a view chosen there keeps the page scrolled just
+  below its header, so the menu stays in reach.
 - Settings live in sections (`BeginSection` / `EndSection`): rounded lists of
   rows separated by hairlines. A section title is the first line inside the
   list, in sentence case, with an optional "?" for a note about the whole
@@ -218,6 +218,14 @@ controls.
   the main buttons, chosen segments, and emphasis use the bold
   `StrongFont()`. Explanations and footers are 0.86× the body size in
   `TextMuted`. Titles are sentence case; keep all caps for acronyms.
+- Two facts are never told apart by a character between them, such as a dot,
+  a dash, a slash or a bar. Each gets a place, a surface or a tone of its own:
+  a fact about the row at the row's right end, a state in a pill, a figure
+  in `Text` after its muted name. Facts that do share a line, such as a
+  match's date and length, go in a `FactLine`, which keeps room between them
+  and gives each its tone, the one that matters most the strongest. A tooltip
+  gives each fact its own line. Only a figure written that way keeps its
+  characters: kills / deaths / assists, a score, a clock out of its length.
 - Panels drawn over the game (stats panels, the scoreboard, status bars,
   pickers, toasts) share one material through `PushHudStyle`: the window
   surface at the player's opacity with a faint light edge and no title bar.
