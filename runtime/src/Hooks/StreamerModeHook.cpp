@@ -38,8 +38,11 @@ namespace {
     constexpr std::size_t kWholeText = ~std::size_t{0};
     // Names that change in place are found by this look, or by the sweep.
     constexpr ULONGLONG kRescanIntervalMs = 1000;
-    // Objects the sweep looks at per frame; it goes round every object in a second or two.
+    // Objects the sweep looks at per frame; it goes round every object in a second or two. The first round finds
+    // the texts that still show names, so it hurries.
     constexpr std::size_t kSweepObjectsPerFrame = 2048;
+    constexpr std::size_t kFirstSweepObjectsPerFrame = 8192;
+    constexpr std::size_t kEarlierTextsPerFrame = 512;
     constexpr std::size_t kShortestName = 2;
     constexpr std::size_t kLongestName = 64;
     constexpr std::string_view kMatchIdStandIn = "<matchid>";
@@ -118,6 +121,10 @@ namespace {
     // sweep, and the clips Streamer mode hid in them, which it shows again when it goes off.
     std::vector<Tracked> g_rankHolders;
     std::vector<Tracked> g_hiddenClips;
+    // Game thread only. Texts from before the hooks keep their names until they are written again. The sweep's
+    // first round collects them along with the names, and HideEarlierTexts follows it.
+    bool g_firstSweep = true;
+    std::vector<Tracked> g_earlierTexts;
 
     unsigned char Fold(const unsigned char byte) {
         return byte >= 'A' && byte <= 'Z' ? static_cast<unsigned char>(byte + ('a' - 'A')) : byte;
@@ -476,13 +483,20 @@ namespace {
         static const std::array<UClass*, 9> classes = {UUIDataPlayer::StaticClass(), UUIData_MatchMember::StaticClass(), ATgRepInfo_Player::StaticClass(), UTgChatData::StaticClass(), UUIData_PlayerMatchRecord::StaticClass(), UUIData_LeaderboardPlayer::StaticClass(), UUIData_SearchListEntry::StaticClass(), UUIData_LastDamageDone::StaticClass(), UUIData_CustomMatch::StaticClass()};
         auto& objects = UObject::GetGlobalObjects();
         const std::size_t count = objects.Num();
-        if (g_sweepIndex >= count) g_sweepIndex = 0;
-        const std::size_t end = (std::min)(count, g_sweepIndex + kSweepObjectsPerFrame);
+        if (g_sweepIndex >= count) {
+            g_sweepIndex = 0;
+            g_firstSweep = false;
+        }
+        const std::size_t end = (std::min)(count, g_sweepIndex + (g_firstSweep ? kFirstSweepObjectsPerFrame : kSweepObjectsPerFrame));
         for (; g_sweepIndex < end; ++g_sweepIndex) {
             UObject* const object = objects.GetByIndex(g_sweepIndex);
             if (!object) continue;
             const UClass* const type = object->Class;
             if (!type) continue;
+            if (type == UGFxObject::StaticClass()) {
+                if (g_firstSweep) g_earlierTexts.push_back({object, static_cast<int>(g_sweepIndex)});
+                continue;
+            }
             if (std::ranges::find(RankHolderClasses(), type) != RankHolderClasses().end()) {
                 RememberRankHolder(object, g_sweepIndex);
                 continue;
@@ -585,6 +599,37 @@ namespace {
             if (path.find(field.parent) != std::string_view::npos) return &field;
         }
         return nullptr;
+    }
+
+    // Scaleform's DisplayObject behind a GFxObject, or null without one. Its Value keeps the type at +0x18 and, for
+    // a display object, the CharacterHandle at +0x20.
+    const void* DisplayObjectOf(const UGFxObject& object) {
+        constexpr int typeMask = 0x8F;
+        constexpr int displayObject = 0xA;
+        const char* const value = reinterpret_cast<const char*>(object.Value);
+        if ((*reinterpret_cast<const int*>(value + 0x18) & typeMask) != displayObject) return nullptr;
+        return *reinterpret_cast<const void* const*>(*reinterpret_cast<const char* const*>(value + 0x20) + 0x8);
+    }
+
+    // Writes each text that shows what the hooks hide once more, which takes it through them.
+    void HideEarlierTexts() {
+        if (g_firstSweep) return;
+        for (std::size_t looked = 0; looked < kEarlierTextsPerFrame && !g_earlierTexts.empty(); ++looked) {
+            const Tracked tracked = g_earlierTexts.back();
+            g_earlierTexts.pop_back();
+            // Another object can have taken its place by now.
+            if (!IsLive(tracked) || tracked.object->Class != UGFxObject::StaticClass()) continue;
+            auto* const object = static_cast<UGFxObject*>(tracked.object);
+            const void* const shown = DisplayObjectOf(*object);
+            if (!shown) continue;
+            const FString text = object->GetText();
+            if (!text.IsValid()) continue;
+            std::string masked;
+            if (!HiddenFieldOf(shown) && !Mask(Utf8(text.c_str(), static_cast<int>(wcslen(text.c_str()))), false, masked)) continue;
+            // With its colours and sizes, where it is a field that has them.
+            const FString html = object->GetString(L"htmlText");
+            object->SetText(html.IsValid() ? html : text, nullptr);
+        }
     }
 
     bool IsDigit(const char character) {
@@ -707,6 +752,8 @@ namespace {
         g_listSignature = 0;
         g_nextRescan = 0;
         g_sweepIndex = 0;
+        g_firstSweep = true;
+        g_earlierTexts.clear();
         StreamerMode::SetFriendNames({});
         ShowHiddenClips();
         g_rankHolders.clear();
@@ -736,6 +783,7 @@ namespace StreamerModeHook {
         RefreshFromLists();
         // Only names of others come from the sweep alone.
         SweepObjects(options.hideOthers);
+        HideEarlierTexts();
         HideRankClips();
     }
 } // namespace StreamerModeHook
