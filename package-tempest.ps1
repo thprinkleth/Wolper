@@ -12,6 +12,9 @@ param(
 
     [switch]$Internal,
 
+    # For CI, which has neither the signing key nor the obfuscation toolchain.
+    [switch]$Unsigned,
+
     [ValidatePattern('^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$')]
     [string]$Version
 )
@@ -37,59 +40,22 @@ if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
 
 $outputRoot = [System.IO.Path]::GetFullPath($OutputDirectory)
 
-function Resolve-TempestCliPath {
-    param(
-        [string]$RequestedPath,
-        [string]$ProjectRoot
-    )
+$tempestCliExecutable = & (Join-Path $projectRoot "tools\Resolve-TempestCli.ps1") $TempestCliPath
 
-    if (-not [string]::IsNullOrWhiteSpace($RequestedPath)) {
-        if (Test-Path -LiteralPath $RequestedPath -PathType Leaf) {
-            return [System.IO.Path]::GetFullPath($RequestedPath)
+$signingArguments = @()
+if (-not $Unsigned) {
+    if ([string]::IsNullOrWhiteSpace($SigningKeyPath)) {
+        if (-not [string]::IsNullOrWhiteSpace($env:WOLPER_SIGNING_KEY_PATH)) {
+            $SigningKeyPath = $env:WOLPER_SIGNING_KEY_PATH
+        } else {
+            $SigningKeyPath = Join-Path $env:APPDATA "com.lowrezstudio.tempest\signing\tempest.key"
         }
-
-        $requestedCommand = Get-Command $RequestedPath -CommandType Application -ErrorAction SilentlyContinue
-        if ($requestedCommand) {
-            return $requestedCommand.Source
-        }
-
-        throw "Tempest CLI was not found at '$RequestedPath'."
     }
-
-    $installedCommand = Get-Command "tempest-cli" -CommandType Application -ErrorAction SilentlyContinue
-    if ($installedCommand) {
-        return $installedCommand.Source
+    $resolvedSigningKeyPath = [System.IO.Path]::GetFullPath($SigningKeyPath)
+    if (-not (Test-Path -LiteralPath $resolvedSigningKeyPath -PathType Leaf)) {
+        throw "Wolper signing key was not found at '$resolvedSigningKeyPath'. Pass -SigningKeyPath or set WOLPER_SIGNING_KEY_PATH."
     }
-
-    $projectParent = Split-Path -Parent $ProjectRoot
-    $localCandidates = @(
-        # The launcher updates itself, so its CLI knows the current mod format.
-        (Join-Path $env:LOCALAPPDATA "Programs\tempest-launcher-electron\resources\binaries\tempest.exe"),
-        (Join-Path $projectParent "Tempest\Tempest.CLI\bin\Release\net10.0\Tempest.CLI.exe"),
-        (Join-Path $projectParent "Tempest\Tempest.CLI\bin\Debug\net10.0\Tempest.CLI.exe")
-    )
-    $localCli = $localCandidates |
-        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
-        Select-Object -First 1
-    if ($localCli) {
-        return $localCli
-    }
-
-    throw "Tempest CLI was not found. Install 'tempest-cli' or the Tempest launcher, build the adjacent Tempest repository, or pass -TempestCliPath."
-}
-
-$tempestCliExecutable = Resolve-TempestCliPath -RequestedPath $TempestCliPath -ProjectRoot $projectRoot
-
-if ([string]::IsNullOrWhiteSpace($SigningKeyPath)) {
-    if (-not [string]::IsNullOrWhiteSpace($env:WOLPER_SIGNING_KEY_PATH)) {
-        $SigningKeyPath = $env:WOLPER_SIGNING_KEY_PATH
-    } else {
-        $SigningKeyPath = Join-Path $env:APPDATA "com.lowrezstudio.tempest\signing\tempest.key"
-    }
-}
-$resolvedSigningKeyPath = [System.IO.Path]::GetFullPath($SigningKeyPath)
-if (-not (Test-Path -LiteralPath $resolvedSigningKeyPath -PathType Leaf)) {
-    throw "Wolper signing key was not found at '$resolvedSigningKeyPath'. Pass -SigningKeyPath or set WOLPER_SIGNING_KEY_PATH."
+    $signingArguments = @("--key", $resolvedSigningKeyPath)
 }
 
 $Product = $Product.ToLowerInvariant()
@@ -98,7 +64,7 @@ if (-not $SkipBuild) {
     $buildProduct = if ($Product -in @("all", "allinone")) { "all" } else { $Product }
     $previousObfuscate = $env:WOLPER_OBFUSCATE
     try {
-        $env:WOLPER_OBFUSCATE = "ON"
+        $env:WOLPER_OBFUSCATE = if ($Unsigned) { "OFF" } else { "ON" }
         & $buildScript $buildProduct -Internal:$Internal -StripSymbols
         if ($LASTEXITCODE -ne 0) {
             throw "The '$buildProduct' build failed with exit code $LASTEXITCODE."
@@ -247,7 +213,7 @@ foreach ($packageName in $selectedNames) {
             Copy-Item -LiteralPath $manifestPath -Destination $stagedManifest
         }
 
-        & $tempestCliExecutable mod pack $stagingDirectory $temporaryArchive --key $resolvedSigningKeyPath
+        & $tempestCliExecutable mod pack $stagingDirectory $temporaryArchive @signingArguments
         if ($LASTEXITCODE -ne 0) {
             throw "Tempest CLI failed to package $($package.Archive) with exit code $LASTEXITCODE."
         }
@@ -255,14 +221,10 @@ foreach ($packageName in $selectedNames) {
             throw "Tempest CLI did not create the expected package: $temporaryArchive"
         }
 
-        $expectedEntries = @(
-            "CHECKSUMS",
-            "CHECKSUMS.asc",
-            "README.md",
-            "SIGNER.pub",
-            "icon.png",
-            "manifest.toml"
-        )
+        $expectedEntries = @("CHECKSUMS", "README.md", "icon.png", "manifest.toml")
+        if (-not $Unsigned) {
+            $expectedEntries += "CHECKSUMS.asc", "SIGNER.pub"
+        }
         foreach ($dllName in $dllPaths.Keys) {
             $expectedEntries += "dlls/64/$dllName"
         }
@@ -305,26 +267,23 @@ foreach ($packageName in $selectedNames) {
                 throw "Package verification failed for $($package.Archive): CHECKSUMS is missing."
             }
 
-            $signatureEntry = $zip.GetEntry("CHECKSUMS.asc")
-            if (-not $signatureEntry) {
-                throw "Package verification failed for $($package.Archive): CHECKSUMS.asc is missing."
-            }
-
-            $signatureReader = [System.IO.StreamReader]::new(
-                $signatureEntry.Open(),
-                [System.Text.Encoding]::UTF8,
-                $true
-            )
-            try {
-                $signatureContent = $signatureReader.ReadToEnd()
-            } finally {
-                $signatureReader.Dispose()
-            }
-            if (
-                -not $signatureContent.Contains("-----BEGIN PGP SIGNATURE-----") -or
-                -not $signatureContent.Contains("-----END PGP SIGNATURE-----")
-            ) {
-                throw "Package verification failed for $($package.Archive): CHECKSUMS.asc is not a valid armored PGP signature."
+            if (-not $Unsigned) {
+                $signatureReader = [System.IO.StreamReader]::new(
+                    $zip.GetEntry("CHECKSUMS.asc").Open(),
+                    [System.Text.Encoding]::UTF8,
+                    $true
+                )
+                try {
+                    $signatureContent = $signatureReader.ReadToEnd()
+                } finally {
+                    $signatureReader.Dispose()
+                }
+                if (
+                    -not $signatureContent.Contains("-----BEGIN PGP SIGNATURE-----") -or
+                    -not $signatureContent.Contains("-----END PGP SIGNATURE-----")
+                ) {
+                    throw "Package verification failed for $($package.Archive): CHECKSUMS.asc is not a valid armored PGP signature."
+                }
             }
 
             $checksumStream = $checksumsEntry.Open()

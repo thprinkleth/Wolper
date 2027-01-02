@@ -46,7 +46,8 @@ Every new feature runs inside the game's frame, so:
 - `runtime/products/<product>/src` owns one product implementation.
 - `runtime/products/<product>/CMakeLists.txt` is that product's source manifest.
   Its `wolper_add_product()` call declares the product's version, bit, menu tab, package
-  archive, all-in-one membership, and public-release membership (`PUBLIC`). The
+  archive, all-in-one membership, public-release membership (`PUBLIC`), and the
+  private folder its public release contains (`PRIVATE_PART`). The
   manifest of a retired product returns first unless the product is selected by
   name, which keeps it out of every release.
 - `runtime/products/<product>/package` contains that product's package metadata.
@@ -89,6 +90,13 @@ build, or `-SkipBuild` for this validation.
 Use [the validation skill](.agents/skills/wolper-validate-change/SKILL.md) for
 prerequisites and reporting. Documentation-only changes do not require
 rebuilding unless they change packaging inputs.
+
+`release-tempest.ps1 <product>` releases a new version of one or more public products: it checks them and pushes a
+`<product>-v<version>` tag for each. Run it only when asked to release. The tag makes CI build the product from public
+code, sign it, and upload it to the mod website, where it goes live. A product whose manifest names a `PRIVATE_PART`
+would lack that part: the script builds and uploads it itself, which needs the private part and the signing key, and CI
+only keeps an unsigned package with the run. The release notes are the `## <version>` section of the product's
+`CHANGELOG.md`. A first version also needs `SUMMARY.txt` beside it, one line about the mod of at most 140 characters.
 
 The `web` preset (emscripten, `EMSDK` set; `cmake --preset web` then `cmake --build --preset web`) builds the
 browser viewers a product manifest declares with `wolper_add_web_viewer()` into `out/build/web/bin/web/<output>`,

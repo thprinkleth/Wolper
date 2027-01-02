@@ -358,7 +358,10 @@ endfunction()
 # bit in ProductExtensionApi::productFlag, and TAB is its menu tab, or -1 when
 # it has none. PACKAGE names its .tempest archive, PACKAGE_IMAGES is an optional
 # folder packed as dlls/64/images, ALL_IN_ONE adds it to the all-in-one package,
-# and PUBLIC puts it in the public release selection. A manifest may declare
+# and PUBLIC puts it in the public release selection. PRIVATE_PART names the
+# folder of a private clone that the public release contains: release-tempest.ps1
+# builds and publishes such a product itself instead of leaving it to GitHub.
+# A manifest may declare
 # several variants of its product, which share the bit, tab and settings and
 # differ in TARGET, OUTPUT and PACKAGE. VARIANT names each one but the main
 # one: the packer adds it to the mod id and name. METADATA is the package
@@ -369,7 +372,7 @@ endfunction()
 function(wolper_add_product)
     cmake_parse_arguments(ARG
         "ALL_IN_ONE;PUBLIC;INTERNAL_ONLY"
-        "TARGET;OUTPUT;VERSION;SETTINGS_FILE;MENU_ID;PRODUCT_BIT;TAB;PACKAGE;PACKAGE_IMAGES;COMPOSITION_SOURCE;VARIANT;METADATA"
+        "TARGET;OUTPUT;VERSION;SETTINGS_FILE;MENU_ID;PRODUCT_BIT;TAB;PACKAGE;PACKAGE_IMAGES;PRIVATE_PART;COMPOSITION_SOURCE;VARIANT;METADATA"
         "EXTRA_SOURCES;EXTRA_DEFINITIONS;EXTRA_INCLUDE_DIRECTORIES;EXTRA_LIBRARIES;EXTRA_RESOURCES"
         ${ARGN})
 

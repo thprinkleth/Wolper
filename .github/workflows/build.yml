@@ -2,8 +2,13 @@ name: Build
 
 on:
   push:
-    tags: ["v*"]
+    # release-tempest.ps1 tags each release <product>-v<version>.
+    tags: ["*-v*"]
   workflow_dispatch:
+    inputs:
+      product:
+        description: Folder under runtime/products, or public for every public product
+        default: public
 
 permissions:
   contents: read
@@ -38,6 +43,9 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 90
 
+    outputs:
+      has-private-part: ${{ steps.manifest.outputs.has-private-part }}
+
     defaults:
       run:
         shell: pwsh
@@ -54,7 +62,75 @@ jobs:
           persist-credentials: false
           submodules: recursive
 
-      - name: Build all DLLs with MSVC
+      - &tempest-cli
+        name: Download the Tempest CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          .\build.ps1 all
+          gh release download --repo LowRezStudio/Tempest --pattern "Tempest-CLI-*-windows-x64.zip" --dir $env:RUNNER_TEMP
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive "$env:RUNNER_TEMP\Tempest-CLI-*.zip" $env:RUNNER_TEMP
+
+      - name: Look for a private part
+        id: manifest
+        if: github.event_name == 'push'
+        run: |
+          $product = $env:GITHUB_REF_NAME -replace '-v\d.*$'
+          $hasPrivatePart = Select-String 'PRIVATE_PART \w' "runtime\products\$product\CMakeLists.txt" -Quiet
+          "has-private-part=$([bool]$hasPrivatePart)".ToLowerInvariant() >> $env:GITHUB_OUTPUT
+
+      - name: Build and pack
+        env:
+          PRODUCT: ${{ inputs.product || github.ref_name }}
+        run: |
+          $product = $env:PRODUCT -replace '-v\d.*$'
+          .\package-tempest.ps1 $product -Unsigned -OutputDirectory output -TempestCliPath "$env:RUNNER_TEMP\tempest-cli\tempest.exe"
+
+      - name: Keep the packages
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: unsigned-packages
+          path: output/*.tempest
+          if-no-files-found: error
+
+  # Apart from the build, so that no build code runs beside the secrets.
+  publish:
+    name: Sign and publish
+    needs: windows
+    # A package built here lacks the private part, so release-tempest.ps1 publishes those.
+    if: github.event_name == 'push' && needs.windows.outputs.has-private-part == 'false'
+    runs-on: windows-2022
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - *tempest-cli
+
+      - name: Get the package
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: unsigned-packages
+          path: output
+
+      - name: Sign and publish
+        env:
+          SIGNING_KEY: ${{ secrets.TEMPEST_SIGNING_KEY }}
+          TEMPEST_REPO_KEY: ${{ secrets.TEMPEST_REPO_KEY }}
+        run: |
+          $product, $version = $env:GITHUB_REF_NAME -split '-v(?=\d)'
+          $package = (Get-Item output\*.tempest).FullName
+          $tempestCli = "$env:RUNNER_TEMP\tempest-cli\tempest.exe"
+          $keyPath = "$env:RUNNER_TEMP\signing.key"
+          Set-Content $keyPath $env:SIGNING_KEY
+          & $tempestCli mod sign $package --key $keyPath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\tools\Publish-Package.ps1 $product $version $package -TempestCliPath $tempestCli
