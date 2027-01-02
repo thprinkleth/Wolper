@@ -157,6 +157,28 @@ if(NOT TARGET WolperVideoEncoder)
         MSVC_RUNTIME_LIBRARY "MultiThreaded"
         FOLDER "Wolper/Dependencies")
 endif()
+# The game's picture and the PC's sound as they come, for products that record
+# or send them.
+if(NOT TARGET WolperCapture)
+    add_library(WolperCapture STATIC EXCLUDE_FROM_ALL
+        "${WOLPER_RUNTIME_ROOT}/src/Capture/BackgroundThread.cpp"
+        "${WOLPER_RUNTIME_ROOT}/src/Capture/Clock.cpp"
+        "${WOLPER_RUNTIME_ROOT}/src/Capture/Microphones.cpp"
+        "${WOLPER_RUNTIME_ROOT}/src/Capture/PictureFeed.cpp"
+        "${WOLPER_RUNTIME_ROOT}/src/Capture/Pointer.cpp"
+        "${WOLPER_RUNTIME_ROOT}/src/Capture/ReadableScreen.cpp"
+        "${WOLPER_RUNTIME_ROOT}/src/Capture/ScreenPainter.cpp"
+        "${WOLPER_RUNTIME_ROOT}/src/Capture/Sound.cpp"
+        "${WOLPER_RUNTIME_ROOT}/src/Capture/SoundStream.cpp")
+    target_include_directories(WolperCapture PRIVATE
+        "${WOLPER_RUNTIME_ROOT}" "${WOLPER_RUNTIME_ROOT}/ext/Detours/src")
+    target_compile_definitions(WolperCapture PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(WolperCapture PRIVATE /std:c++20 /W4 /EHsc /Gy /Gw /GR-)
+    target_link_libraries(WolperCapture PUBLIC WolperVideoEncoder d3dcompiler dxgi gdi32 mmdevapi)
+    set_target_properties(WolperCapture PROPERTIES
+        MSVC_RUNTIME_LIBRARY "MultiThreaded"
+        FOLDER "Wolper/Dependencies")
+endif()
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/WolperLzma.cmake")
 # Tempest's game-file reader (ext/tempest) and UpkTool, which calls it, built
 # only for products that link it. Cargo builds the reader from src/Game/upk;
