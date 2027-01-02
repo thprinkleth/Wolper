@@ -37,6 +37,7 @@ float2 Chroma(Corner corner) : SV_Target {
     // H.264 has the colour of two pixels where the left one is.
     return ChromaOf(Average(corner.uv - float2(size.x / 4, 0), size), 1);
 }
+float4 Colour(Corner corner) : SV_Target { return float4(Average(corner.uv, Size(corner.uv)), 1); }
 Texture2D over : register(t0);
 float4 OverLuma(Corner corner) : SV_Target {
     float4 colour = over.Sample(smooth, corner.uv);
@@ -46,6 +47,7 @@ float4 OverChroma(Corner corner) : SV_Target {
     float4 colour = over.Sample(smooth, corner.uv);
     return float4(ChromaOf(colour.rgb, colour.a), 0, colour.a);
 }
+float4 OverColour(Corner corner) : SV_Target { return over.Sample(smooth, corner.uv); }
 )";
 
     template<typename Shader>
@@ -133,12 +135,16 @@ namespace Capture {
         return {static_cast<LONG>(static_cast<long long>(screen.Width) * even / screenHeight) & ~1, even};
     }
 
-    bool Planes::Open(ID3D11Device* device, ID3D11Texture2D* picture) {
-        const auto open = [&](const DXGI_FORMAT format, ComPtr<ID3D11RenderTargetView>& plane) {
+    Canvas CanvasOn(ID3D11Device* device, ID3D11Texture2D* picture) {
+        D3D11_TEXTURE2D_DESC look{};
+        picture->GetDesc(&look);
+        const std::vector<DXGI_FORMAT> formats = look.Format == DXGI_FORMAT_NV12 ? std::vector{DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM} : std::vector{look.Format};
+        Canvas canvas;
+        for (const DXGI_FORMAT format : formats) {
             const D3D11_RENDER_TARGET_VIEW_DESC description{.Format = format, .ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D};
-            return SUCCEEDED(device->CreateRenderTargetView(picture, &description, &plane));
-        };
-        return open(DXGI_FORMAT_R8_UNORM, luma) && open(DXGI_FORMAT_R8G8_UNORM, chroma);
+            if (FAILED(device->CreateRenderTargetView(picture, &description, &canvas.emplace_back()))) return {};
+        }
+        return canvas;
     }
 
     GameScreen GameScreen::Of(ID3D11Device* game, ID3D11Texture2D* texture) {
@@ -149,13 +155,18 @@ namespace Capture {
         return screen;
     }
 
-    std::unique_ptr<ScreenPainter> ScreenPainter::Make(ID3D11Device* game, const D3D11_TEXTURE2D_DESC& screen, const int width, const int height, Mark mark) {
+    std::unique_ptr<ScreenPainter> ScreenPainter::Make(ID3D11Device* game, const D3D11_TEXTURE2D_DESC& screen, const DXGI_FORMAT format, const int width, const int height, Mark mark) {
         std::unique_ptr<ScreenPainter> painter(new ScreenPainter(game));
         painter->width_ = static_cast<float>(width);
         painter->height_ = static_cast<float>(height);
         game->GetImmediateContext(&painter->context_);
         const bool sameSize = screen.Width == static_cast<UINT>(width) && screen.Height == static_cast<UINT>(height);
-        if (!MakeShader(game, "Corners", painter->corners_) || !MakeShader(game, sameSize ? "SameSizeLuma" : "Luma", painter->luma_) || !MakeShader(game, "Chroma", painter->chroma_) || !MakeShader(game, "OverLuma", painter->overLuma_) || !MakeShader(game, "OverChroma", painter->overChroma_)) return nullptr;
+        const auto add = [&](const char* screenEntry, const char* overEntry, const float scale) {
+            Part& part = painter->parts_.emplace_back(Part{.scale = scale});
+            return MakeShader(game, screenEntry, part.screen) && MakeShader(game, overEntry, part.over);
+        };
+        if (!MakeShader(game, "Corners", painter->corners_)) return nullptr;
+        if (format == DXGI_FORMAT_NV12 ? !add(sameSize ? "SameSizeLuma" : "Luma", "OverLuma", 1.0f) || !add("Chroma", "OverChroma", 0.5f) : !add("Colour", "OverColour", 1.0f)) return nullptr;
         D3D11_BLEND_DESC over{};
         over.RenderTarget[0] = {TRUE, D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL};
         if (FAILED(game->CreateBlendState(&over, &painter->over_))) return nullptr;
@@ -179,7 +190,7 @@ namespace Capture {
         return copy_.view.Get();
     }
 
-    void ScreenPainter::Draw(const GameScreen& screen, const Pointer::Shown& pointer, const Planes& planes) {
+    void ScreenPainter::Draw(const GameScreen& screen, const Pointer::Shown& pointer, const Canvas& canvas) {
         const ComPtr<ID3D11ShaderResourceView> read = screen.view ? screen.view.Get() : Copied(screen.texture.Get());
 
         const KeptState kept(context_.Get());
@@ -195,23 +206,22 @@ namespace Capture {
         // The one without settings of its own blends between pixels and stops at the edge.
         ID3D11SamplerState* const usual = nullptr;
         context_->PSSetSamplers(0, 1, &usual);
-        const auto fill = [&](const ComPtr<ID3D11RenderTargetView>& plane, const D3D11_VIEWPORT& where, const ComPtr<ID3D11ShaderResourceView>& with, ID3D11PixelShader* colours) {
-            context_->OMSetRenderTargets(1, plane.GetAddressOf(), nullptr);
-            context_->PSSetShaderResources(0, 1, with.GetAddressOf());
-            context_->RSSetViewports(1, &where);
-            context_->PSSetShader(colours, nullptr, 0);
-            context_->Draw(3, 0);
-        };
-        fill(planes.luma, {0.0f, 0.0f, width_, height_, 0.0f, 1.0f}, read, luma_.Get());
-        fill(planes.chroma, {0.0f, 0.0f, width_ / 2.0f, height_ / 2.0f, 0.0f, 1.0f}, read, chroma_.Get());
-
-        context_->OMSetBlendState(over_.Get(), nullptr, 0xffffffff);
-        const auto lay = [&](const ComPtr<ID3D11ShaderResourceView>& look, const float left, const float top, const float width, const float height) {
+        const auto lay = [&](const ComPtr<ID3D11ShaderResourceView>& look, const float left, const float top, const float width, const float height, const ComPtr<ID3D11PixelShader> Part::* const colours) {
             if (!look) return;
-            fill(planes.luma, {left, top, width, height, 0.0f, 1.0f}, look, overLuma_.Get());
-            fill(planes.chroma, {left / 2.0f, top / 2.0f, width / 2.0f, height / 2.0f, 0.0f, 1.0f}, look, overChroma_.Get());
+            for (std::size_t index = 0; index < parts_.size(); ++index) {
+                const Part& part = parts_[index];
+                const D3D11_VIEWPORT where{left * part.scale, top * part.scale, width * part.scale, height * part.scale, 0.0f, 1.0f};
+                // First, since what the game draws on can't be read until it is no target any more.
+                context_->OMSetRenderTargets(1, canvas[index].GetAddressOf(), nullptr);
+                context_->PSSetShaderResources(0, 1, look.GetAddressOf());
+                context_->RSSetViewports(1, &where);
+                context_->PSSetShader((part.*colours).Get(), nullptr, 0);
+                context_->Draw(3, 0);
+            }
         };
-        lay(mark_.look, mark_.left, mark_.top, mark_.width, mark_.height);
-        lay(pointer.look, pointer.left * width_, pointer.top * height_, pointer.width * width_, pointer.height * height_);
+        lay(read, 0.0f, 0.0f, width_, height_, &Part::screen);
+        context_->OMSetBlendState(over_.Get(), nullptr, 0xffffffff);
+        lay(mark_.look, mark_.left, mark_.top, mark_.width, mark_.height, &Part::over);
+        lay(pointer.look, pointer.left * width_, pointer.top * height_, pointer.width * width_, pointer.height * height_, &Part::over);
     }
 } // namespace Capture

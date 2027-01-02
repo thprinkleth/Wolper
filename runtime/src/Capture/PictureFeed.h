@@ -42,7 +42,7 @@ namespace Capture {
         struct Slot {
             // The encoder holds it too while it reads it.
             std::shared_ptr<Microsoft::WRL::ComPtr<ID3D11Texture2D>> picture;
-            Planes onGame;
+            Canvas onGame;
             std::uint64_t frame = 0;
             long long time = 0;
         };

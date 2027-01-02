@@ -7,7 +7,7 @@ namespace Capture {
 
     std::unique_ptr<PictureFeed> PictureFeed::Make(ID3D11Device* game, const D3D11_TEXTURE2D_DESC& screen, const HWND window, ID3D11Device* encoder, const int width, const int height, Mark mark) {
         std::unique_ptr<PictureFeed> feed(new PictureFeed());
-        feed->painter_ = ScreenPainter::Make(game, screen, width, height, std::move(mark));
+        feed->painter_ = ScreenPainter::Make(game, screen, DXGI_FORMAT_NV12, width, height, std::move(mark));
         feed->pointer_ = std::make_unique<Pointer>(game, window);
         return feed->painter_ && feed->MakeSlots(game, encoder, width, height) ? std::move(feed) : nullptr;
     }
@@ -28,7 +28,9 @@ namespace Capture {
             ComPtr<ID3D11Texture2D> onGame;
             ComPtr<IDXGIResource> resource;
             HANDLE shared = nullptr;
-            if (FAILED(encoder->CreateTexture2D(&description, nullptr, &texture)) || FAILED(texture.As(&resource)) || FAILED(resource->GetSharedHandle(&shared)) || FAILED(game->OpenSharedResource(shared, IID_PPV_ARGS(&onGame))) || !slot.onGame.Open(game, onGame.Get())) return false;
+            if (FAILED(encoder->CreateTexture2D(&description, nullptr, &texture)) || FAILED(texture.As(&resource)) || FAILED(resource->GetSharedHandle(&shared)) || FAILED(game->OpenSharedResource(shared, IID_PPV_ARGS(&onGame)))) return false;
+            slot.onGame = CanvasOn(game, onGame.Get());
+            if (slot.onGame.empty()) return false;
         }
         return true;
     }
