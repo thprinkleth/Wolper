@@ -363,6 +363,11 @@ namespace ProductExtension {
         return viewers && viewers->structSize >= sizeof(ProductViewersApi) ? viewers : nullptr;
     }
 
+    bool NamesHiddenFromViewers() {
+        const ProductViewersApi* const viewers = Viewers();
+        return viewers && viewers->hidesNames();
+    }
+
     bool OwnerKnowsViewers() {
         const SharedViewers* const state = ViewersState();
         return state && state->ownerKnows.load(std::memory_order_acquire) != 0;

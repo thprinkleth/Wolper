@@ -154,6 +154,7 @@ namespace ProductExtension {
     void SetViewers(const ProductViewersApi* viewers);
     // Null while nobody else watches.
     const ProductViewersApi* Viewers();
+    bool NamesHiddenFromViewers();
     // False while the overlay belongs to a module from before there were viewers.
     bool OwnerKnowsViewers();
 

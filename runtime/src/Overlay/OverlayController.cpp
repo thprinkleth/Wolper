@@ -58,14 +58,13 @@ namespace {
     }
 
     void UpdateStreamerMode() {
-        const ProductViewersApi* const viewers = ProductExtension::Viewers();
-        const bool fromViewers = viewers && viewers->hidesNames();
-        // Viewers see no name unless Streamer mode is on and lets some through.
-        const StreamerMode::Options options = overlayState.streamerMode ? StreamerMode::Options{overlayState.streamerHideLocal, overlayState.streamerHideOthers, overlayState.streamerHideFriends} : StreamerMode::Options{};
-        const bool hidesAny = options.hideLocal || options.hideOthers;
-        const bool fromPlayer = overlayState.streamerMode && hidesAny && !overlayState.streamerGameOnly;
-        StreamerMode::Configure(fromPlayer || (fromViewers && hidesAny), options, !fromPlayer);
-        StreamerModeHook::Update((overlayState.streamerMode || fromViewers) && hidesAny, options);
+        // A stream turns it on for as long as it runs, and for the game alone: Wolper's panels keep the names from viewers
+        // and not from the player.
+        const bool streaming = ProductExtension::NamesHiddenFromViewers();
+        const StreamerMode::Options options{overlayState.streamerHideLocal, overlayState.streamerHideOthers, overlayState.streamerHideFriends};
+        const bool hides = (streaming || overlayState.streamerMode) && (options.hideLocal || options.hideOthers);
+        StreamerMode::Configure(hides && (streaming || !overlayState.streamerGameOnly), options, streaming);
+        StreamerModeHook::Update(hides, options);
     }
 } // namespace
 

@@ -700,7 +700,7 @@ namespace OverlayMenuSections {
             return std::floor((ImGui::GetContentRegionAvail().x - gap * static_cast<float>(count - 1)) / static_cast<float>(count));
         }
 
-        void StreamerModeCards() {
+        void StreamerModeCards(const bool streaming) {
             const float gap = ImGui::GetStyle().ItemSpacing.x;
             UiWidgets::SubHeader("Hide");
             const ImVec2 hideSize(CardWidth(3), 0.0f);
@@ -717,9 +717,12 @@ namespace OverlayMenuSections {
             ImGui::Dummy(ImVec2(0.0f, std::round(ImGui::GetFontSize() * 0.3f)));
             UiWidgets::SubHeader("Where");
             const ImVec2 whereSize(CardWidth(2), 0.0f);
-            if (UiWidgets::ChoiceCard("everywhere", "Game and Wolper", nullptr, nullptr, !overlayState.streamerGameOnly, whereSize, DrawStreamerWhereIcon, 0)) overlayState.streamerGameOnly = false;
+            const bool gameOnly = streaming || overlayState.streamerGameOnly;
+            ImGui::BeginDisabled(streaming);
+            if (UiWidgets::ChoiceCard("everywhere", "Game and Wolper", nullptr, nullptr, !gameOnly, whereSize, DrawStreamerWhereIcon, 0)) overlayState.streamerGameOnly = false;
             ImGui::SameLine(0.0f, gap);
-            if (UiWidgets::ChoiceCard("gameOnly", "Only the game", nullptr, "Wolper's own panels keep showing names and IDs.", overlayState.streamerGameOnly, whereSize, DrawStreamerWhereIcon, 1)) overlayState.streamerGameOnly = true;
+            if (UiWidgets::ChoiceCard("gameOnly", "Only the game", nullptr, "Wolper's own panels keep showing names and IDs.", gameOnly, whereSize, DrawStreamerWhereIcon, 1)) overlayState.streamerGameOnly = true;
+            ImGui::EndDisabled();
         }
     } // namespace
 
@@ -744,10 +747,16 @@ namespace OverlayMenuSections {
         UiWidgets::EndSection();
 
         UiWidgets::BeginSection("Streaming");
-        UiWidgets::SwitchRow("Streamer mode", &overlayState.streamerMode, "Hides player names in the game and in Wolper. Yours shows as You, the others in a match as Ally 1 to 4 and Enemy 1 to 5, and anyone else's as Player. Match IDs and dates, player IDs and ranked stats are hidden too.");
-        if (BeginReveal("streamerModeOptions", overlayState.streamerMode)) {
+        // A stream that hides names turns it on by itself, and the player's own choice is back after it.
+        const bool streaming = ProductExtension::NamesHiddenFromViewers();
+        bool streamerMode = streaming || overlayState.streamerMode;
+        ImGui::BeginDisabled(streaming);
+        if (UiWidgets::SwitchRow("Streamer mode", &streamerMode, "Hides player names in the game and in Wolper. Yours shows as You, the others in a match as Ally 1 to 4 and Enemy 1 to 5, and anyone else's as Player. Match IDs and dates, player IDs and ranked stats are hidden too.")) overlayState.streamerMode = streamerMode;
+        ImGui::EndDisabled();
+        if (streaming) UiWidgets::StatusLine(UiWidgets::Tone::Success, "On while you stream");
+        if (BeginReveal("streamerModeOptions", streamerMode)) {
             UiWidgets::BeginBlock();
-            StreamerModeCards();
+            StreamerModeCards(streaming);
             UiWidgets::EndBlock();
             EndReveal();
         }
