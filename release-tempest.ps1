@@ -126,7 +126,7 @@ foreach ($release in $releases) {
     Invoke-Git $PSScriptRoot @("push", "--quiet", "origin", "refs/tags/$($release.Tag)")
     if ($release.HasPrivatePart) {
         $repository = Invoke-Git $PSScriptRoot @("remote", "get-url", "origin")
-        gh release create $release.Tag $release.Package --repo $repository --verify-tag --notes $message
+        gh release create $release.Tag $release.Package --repo $repository --verify-tag --title $release.Tag --notes $message
         if ($LASTEXITCODE -ne 0) {
             throw "$($release.Tag) is published, but has no GitHub release."
         }

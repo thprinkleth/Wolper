@@ -154,4 +154,4 @@ jobs:
         run: |
           $product, $version = $env:GITHUB_REF_NAME -split '-v(?=\d)'
           $changelog = .\tools\Get-Changelog.ps1 $product $version
-          gh release create $env:GITHUB_REF_NAME (Get-Item output\*.tempest).FullName --verify-tag --notes $changelog
+          gh release create $env:GITHUB_REF_NAME (Get-Item output\*.tempest).FullName --verify-tag --title $env:GITHUB_REF_NAME --notes $changelog
