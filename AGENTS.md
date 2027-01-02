@@ -95,8 +95,9 @@ rebuilding unless they change packaging inputs.
 `<product>-v<version>` tag for each. Run it only when asked to release. The tag makes CI build the product from public
 code, sign it, and upload it to the mod website, where it goes live. A product whose manifest names a `PRIVATE_PART`
 would lack that part: the script builds and uploads it itself, which needs the private part and the signing key, and CI
-signs its own package but only keeps it with the run. The release notes are the `## <version>` section of the product's
-`CHANGELOG.md`. A first version also needs `SUMMARY.txt` beside it, one line about the mod of at most 140 characters.
+signs its own package but only keeps it with the run. Whichever uploads the package also attaches it to a GitHub release
+of the tag. The release notes are the `## <version>` section of the product's `CHANGELOG.md`. A first version also needs
+`SUMMARY.txt` beside it, one line about the mod of at most 140 characters.
 
 The `web` preset (emscripten, `EMSDK` set; `cmake --preset web` then `cmake --build --preset web`) builds the
 browser viewers a product manifest declares with `wolper_add_web_viewer()` into `out/build/web/bin/web/<output>`,

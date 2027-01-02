@@ -101,6 +101,9 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 15
 
+    permissions:
+      contents: write
+
     defaults:
       run:
         shell: pwsh
@@ -143,3 +146,12 @@ jobs:
         run: |
           $product, $version = $env:GITHUB_REF_NAME -split '-v(?=\d)'
           .\tools\Publish-Package.ps1 $product $version (Get-Item output\*.tempest).FullName -TempestCliPath "$env:RUNNER_TEMP\tempest-cli\tempest.exe"
+
+      - name: Add the GitHub release
+        if: needs.windows.outputs.has-private-part == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $product, $version = $env:GITHUB_REF_NAME -split '-v(?=\d)'
+          $changelog = .\tools\Get-Changelog.ps1 $product $version
+          gh release create $env:GITHUB_REF_NAME (Get-Item output\*.tempest).FullName --verify-tag --notes $changelog

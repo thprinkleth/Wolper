@@ -124,7 +124,13 @@ foreach ($release in $releases) {
     # One push per tag: GitHub starts no workflow when more than three arrive at once.
     Invoke-Git $PSScriptRoot @("tag", "--annotate", $release.Tag, "--message", $message)
     Invoke-Git $PSScriptRoot @("push", "--quiet", "origin", "refs/tags/$($release.Tag)")
-    if (-not $release.HasPrivatePart) {
+    if ($release.HasPrivatePart) {
+        $repository = Invoke-Git $PSScriptRoot @("remote", "get-url", "origin")
+        gh release create $release.Tag $release.Package --repo $repository --verify-tag --notes $message
+        if ($LASTEXITCODE -ne 0) {
+            throw "$($release.Tag) is published, but has no GitHub release."
+        }
+    } else {
         Write-Host "$($release.Tag) is pushed. GitHub builds and publishes it now." -ForegroundColor Green
     }
 }
