@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,6 +30,19 @@ namespace StreamerMode {
     bool OnlyFromViewers();
     // Whether the player doesn't see them either.
     bool HidesFromPlayer();
+    // Presentation thread only. While it exists, viewers see nothing of what is drawn, so every module's names and IDs
+    // that are hidden only from them show there.
+    class UnseenByViewers {
+    public:
+        UnseenByViewers();
+        ~UnseenByViewers();
+        UnseenByViewers(const UnseenByViewers&) = delete;
+        UnseenByViewers& operator=(const UnseenByViewers&) = delete;
+
+    private:
+        // What it was before, since one can be inside another.
+        std::uint64_t before_ = 0;
+    };
     // Overlay owner only. inWolper is false when streamer mode is off or covers only the game.
     void Configure(bool inWolper, const Options& options, bool onlyFromViewers = false);
     // Overlay owner only: the signed-in player's name, which every module then shows as "You".

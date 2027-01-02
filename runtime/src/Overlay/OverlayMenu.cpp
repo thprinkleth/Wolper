@@ -23,6 +23,7 @@
 #include "src/Runtime/ProductExtension.h"
 #include "src/Game/GameContext.h"
 #include "src/State/OverlayState.h"
+#include "src/State/StreamerMode.h"
 
 namespace {
     using namespace OverlayMenuTheme;
@@ -447,11 +448,15 @@ namespace {
         if (visible) {
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             const float alpha = ImGui::GetStyle().Alpha;
+            const ProductViewersApi* const viewers = ProductExtension::Viewers();
+            const bool unseen = viewers && viewers->hidesMenu();
+            std::optional<StreamerMode::UnseenByViewers> withNames;
+            if (unseen) withNames.emplace();
             // The menu floats over the game on a soft shadow.
             {
                 ImDrawList* const ground = ImGui::GetBackgroundDrawList();
                 std::optional<Audience::Only> player;
-                if (const ProductViewersApi* const viewers = ProductExtension::Viewers(); viewers && viewers->hidesMenu()) player.emplace(ground, Audience::Who::Player);
+                if (unseen) player.emplace(ground, Audience::Who::Player);
                 UiWidgets::DrawShadow(ground, windowPos, ImVec2(windowPos.x + windowSize.x, windowPos.y + windowSize.y), Metrics::WindowRounding, 0.6f * g_menuPresence);
             }
 

@@ -5,7 +5,9 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
+#include <thread>
 #include <utility>
 
 #ifdef _WIN32
@@ -38,6 +40,8 @@ namespace {
         std::array<std::atomic<std::uint64_t>, kFriendSlots> friends;
         std::array<std::atomic<std::uint64_t>, std::tuple_size_v<Lineup>> lineup;
         std::atomic<std::uint32_t> onlyFromViewers;
+        // The thread inside an UnseenByViewers, 0 for none.
+        std::atomic<std::uint64_t> unseenThread;
     };
 
     SharedState* State() {
@@ -48,6 +52,10 @@ namespace {
         static SharedState* const state = &local;
 #endif
         return state;
+    }
+
+    std::uint64_t ThisThread() {
+        return std::hash<std::thread::id>()(std::this_thread::get_id());
     }
 
     // Player names are unique regardless of letter case.
@@ -139,16 +147,24 @@ namespace {
 namespace StreamerMode {
     bool Enabled() {
         const SharedState* const state = State();
-        return state && state->enabled.load(std::memory_order_relaxed) != 0;
+        if (!state || state->enabled.load(std::memory_order_relaxed) == 0) return false;
+        return state->onlyFromViewers.load(std::memory_order_relaxed) == 0 || state->unseenThread.load(std::memory_order_relaxed) != ThisThread();
     }
 
     bool OnlyFromViewers() {
-        const SharedState* const state = State();
-        return state && state->enabled.load(std::memory_order_relaxed) != 0 && state->onlyFromViewers.load(std::memory_order_relaxed) != 0;
+        return Enabled() && State()->onlyFromViewers.load(std::memory_order_relaxed) != 0;
     }
 
     bool HidesFromPlayer() {
         return Enabled() && !OnlyFromViewers();
+    }
+
+    UnseenByViewers::UnseenByViewers() {
+        if (SharedState* const state = State()) before_ = state->unseenThread.exchange(ThisThread(), std::memory_order_relaxed);
+    }
+
+    UnseenByViewers::~UnseenByViewers() {
+        if (SharedState* const state = State()) state->unseenThread.store(before_, std::memory_order_relaxed);
     }
 
     void Configure(const bool inWolper, const Options& options, const bool onlyFromViewers) {
