@@ -238,7 +238,9 @@ set(WOLPER_RUNTIME_COMMON_SOURCES
     "${WOLPER_RUNTIME_ROOT}/src/Game/GameArtLoader.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Game/GamePackage.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Game/LoadoutCatalogue.cpp"
+    "${WOLPER_RUNTIME_ROOT}/src/Game/LobbyUpdates.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Game/MatchInvite.cpp"
+    "${WOLPER_RUNTIME_ROOT}/src/Game/MatchMessages.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Game/SoundPool.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Hooks/AccountLevelHook.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Hooks/CursorClipHook.cpp"
@@ -333,19 +335,6 @@ target_link_libraries(WolperRuntime PUBLIC
 # Lets a product build selected sensitive sources through the obfuscation
 # toolchain, gated by WOLPER_OBFUSCATE (OFF by default).
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/WolperObfuscatedLib.cmake")
-
-# These carry the native lobby message-handler signatures and client offsets;
-# obfuscating and flattening them protects every DLL that links them.
-wolper_add_obfuscated_lib(WolperRuntimeSensitive
-    SOURCES
-        "${WOLPER_RUNTIME_ROOT}/src/Game/LobbyUpdates.cpp"
-        "${WOLPER_RUNTIME_ROOT}/src/Game/MatchMessages.cpp"
-    CONSTENC
-        LobbyUpdates
-        MatchMessages
-    FLATTEN
-        LobbyUpdates
-        MatchMessages)
 
 # Records that OWNER uses product KIND VALUE and fails when another product
 # already does. Loaded products are told apart by their bit and tab; a product
@@ -508,7 +497,7 @@ function(wolper_add_product)
     endif()
     target_link_options(${ARG_TARGET} PRIVATE ${WOLPER_LINK_OPTIONS})
     target_link_libraries(${ARG_TARGET} PRIVATE
-        WolperRuntime ${ARG_EXTRA_LIBRARIES} WolperRuntimeSensitive)
+        WolperRuntime ${ARG_EXTRA_LIBRARIES})
     message(STATUS
         "${ARG_TARGET}: ${ARG_OUTPUT}.dll (${ARG_VERSION})")
 endfunction()
