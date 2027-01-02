@@ -6,6 +6,7 @@
 #include <chrono>
 #include <d3d11.h>
 #include <dxgi1_5.h>
+#include <optional>
 #include <wrl/client.h>
 
 #include "ext/imgui/imgui.h"
@@ -14,10 +15,12 @@
 #include "ext/imgui/imgui_impl_win32.h"
 #include "src/State/OverlayState.h"
 #include "src/Game/GameContext.h"
+#include "src/Overlay/Audience.h"
 #include "src/Overlay/OverlayMenu.h"
 #include "src/Overlay/UiFeedback.h"
 #include "src/Overlay/UiScale.h"
 #include "src/Platform/DebugLog.h"
+#include "src/Runtime/BuildConfig.h"
 #include "src/Runtime/ProductExtension.h"
 
 namespace {
@@ -28,6 +31,8 @@ namespace {
     // until the interval has passed. Presentation thread.
     constexpr std::chrono::microseconds kOverlayRedrawInterval{1000000 / 120};
     bool g_overlayFrameCached = false;
+    // The frame built last may have parts that only the player or only viewers see.
+    bool g_overlayHasViewers = false;
     std::chrono::steady_clock::time_point g_nextOverlayRebuild{};
 
     bool ReuseOverlayFrame() {
@@ -76,6 +81,9 @@ namespace {
         ComPtr<ID3D11Device> device;
         ComPtr<ID3D11DeviceContext> context;
         ComPtr<ID3D11RenderTargetView> renderTargetView;
+        // The last frame as the viewers of a stream see it, while there are any.
+        ComPtr<ID3D11Texture2D> viewersPicture;
+        ComPtr<ID3D11RenderTargetView> viewersTarget;
         ComPtr<IDXGISwapChain> swapChain;
         bool swapChainAllowsTearing = false;
         bool cachedFullscreen = false;
@@ -190,6 +198,7 @@ namespace {
         }
 
         UiFeedback::BeginFrame(overlayState.uiSounds, overlayState.uiSoundVolume / 100.0f, overlayState.uiSoundPitch / 100.0f);
+        g_overlayHasViewers = ProductExtension::Viewers() != nullptr;
         RenderMainUI();
         CursorClipHook::SetOverlayCursorActive(io.MouseDrawCursor);
         // Where the game shows its own pointer, as in the lobby, a drawn one would appear beside it.
@@ -218,6 +227,8 @@ namespace {
         g_frameScheduled = false;
         productFrameDrawn = false;
         g_overlayFrameCached = false;
+        g_d3d11.viewersTarget.Reset();
+        g_d3d11.viewersPicture.Reset();
         ProductExtension::OnResize();
     }
 
@@ -284,19 +295,60 @@ namespace {
         return false;
     }
 
-    void DrawD3D11Overlay(IDXGISwapChain* swapChain) {
-        ImDrawData* drawData = BuildOverlayFrame(ImGui_ImplDX11_NewFrame, [swapChain] { return D3D11TargetReady(swapChain); });
-        if (!drawData) return;
-        // The draw pass also uploads new font glyphs, which products may draw outside the overlay's own windows.
-        if ((drawData->CmdListsCount == 0 || drawData->TotalVtxCount == 0) && !TexturesPending(*drawData)) return;
-
+    void DrawOn(ID3D11RenderTargetView* target, ImDrawData* drawData) {
         ID3D11DeviceContext* context = g_d3d11.context.Get();
         ComPtr<ID3D11RenderTargetView> savedRenderTarget;
         ComPtr<ID3D11DepthStencilView> savedDepthStencil;
         context->OMGetRenderTargets(1, &savedRenderTarget, &savedDepthStencil);
-        context->OMSetRenderTargets(1, g_d3d11.renderTargetView.GetAddressOf(), nullptr);
+        context->OMSetRenderTargets(1, &target, nullptr);
         ImGui_ImplDX11_RenderDrawData(drawData);
         context->OMSetRenderTargets(1, savedRenderTarget.GetAddressOf(), savedDepthStencil.Get());
+    }
+
+    // A copy of the screen, still without the overlay, in a texture of its own that shaders can read.
+    bool CopyForViewers(ID3D11Texture2D* screen) {
+        if (!g_d3d11.viewersPicture) {
+            D3D11_TEXTURE2D_DESC description{};
+            screen->GetDesc(&description);
+            description.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+            description.MiscFlags = 0;
+            if (FAILED(g_d3d11.device->CreateTexture2D(&description, nullptr, &g_d3d11.viewersPicture)) || FAILED(g_d3d11.device->CreateRenderTargetView(g_d3d11.viewersPicture.Get(), nullptr, &g_d3d11.viewersTarget))) {
+                g_d3d11.viewersPicture.Reset();
+                return false;
+            }
+        }
+        g_d3d11.context->CopyResource(g_d3d11.viewersPicture.Get(), screen);
+        return true;
+    }
+
+    // Before the overlay is on the screen, which still shows the game alone then. drawData is null without one.
+    void ShowViewers(IDXGISwapChain* swapChain, ImDrawData* drawData) {
+        const ProductViewersApi* const viewers = ProductExtension::Viewers();
+        if (!viewers || !viewers->wantsPicture()) return;
+        ComPtr<ID3D11Texture2D> screen;
+        if (FAILED(swapChain->GetBuffer(0, IID_PPV_ARGS(&screen)))) return;
+        if (!drawData) {
+            viewers->onPicture(&g_scheduledFrame, screen.Get());
+            return;
+        }
+        if (!CopyForViewers(screen.Get())) return;
+        {
+            const Audience::Seen seen(*drawData, Audience::Who::Viewers, viewers->hidesMenu() ? BuildConfig::MenuWindowId : nullptr);
+            DrawOn(g_d3d11.viewersTarget.Get(), drawData);
+        }
+        viewers->onPicture(&g_scheduledFrame, g_d3d11.viewersPicture.Get());
+    }
+
+    void DrawD3D11Overlay(IDXGISwapChain* swapChain) {
+        ImDrawData* drawData = BuildOverlayFrame(ImGui_ImplDX11_NewFrame, [swapChain] { return D3D11TargetReady(swapChain); });
+        // The draw pass also uploads new font glyphs, which products may draw outside the overlay's own windows.
+        if (drawData && (drawData->CmdListsCount == 0 || drawData->TotalVtxCount == 0) && !TexturesPending(*drawData)) drawData = nullptr;
+        ShowViewers(swapChain, drawData);
+        if (!drawData) return;
+
+        std::optional<Audience::Seen> seen;
+        if (g_overlayHasViewers) seen.emplace(*drawData, Audience::Who::Player);
+        DrawOn(g_d3d11.renderTargetView.Get(), drawData);
     }
 
     UINT SyncInterval(const D3DPRESENT_PARAMETERS& parameters) {

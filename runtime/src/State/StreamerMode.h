@@ -24,8 +24,13 @@ namespace StreamerMode {
 
     // Whether Wolper's own panels hide names and IDs.
     bool Enabled();
+    // Whether they hide them only from the viewers of a stream that Wolper itself sends. What is drawn for the
+    // player alone, with Audience, may then show them.
+    bool OnlyFromViewers();
+    // Whether the player doesn't see them either.
+    bool HidesFromPlayer();
     // Overlay owner only. inWolper is false when streamer mode is off or covers only the game.
-    void Configure(bool inWolper, const Options& options);
+    void Configure(bool inWolper, const Options& options, bool onlyFromViewers = false);
     // Overlay owner only: the signed-in player's name, which every module then shows as "You".
     void SetLocalName(std::string_view name);
     bool IsLocalName(std::string_view name);
@@ -47,4 +52,12 @@ namespace StreamerMode {
     // The same for a player whose side is known. For another match than the lineup's, match holds everyone in it
     // in the order to number them; those in the lineup keep their numbers.
     std::string PlayerName(std::string_view name, bool local, bool ally, const std::vector<LineupPlayer>& match = {});
+
+    // What the player reads and what viewers read, for Audience::DrawName.
+    struct Names {
+        std::string player;
+        std::string viewers;
+    };
+    Names NamesOf(std::string_view name, bool local = false);
+    Names NamesOf(std::string_view name, bool local, bool ally);
 } // namespace StreamerMode

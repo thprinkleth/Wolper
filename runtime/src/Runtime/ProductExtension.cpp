@@ -66,6 +66,16 @@ namespace {
         return flags;
     }
 
+    struct SharedViewers {
+        std::atomic<const ProductViewersApi*> viewers;
+        std::atomic<std::uint32_t> ownerKnows;
+    };
+
+    SharedViewers* ViewersState() {
+        static SharedViewers* const state = ProcessShared::Get<SharedViewers>(L"WolperViewers");
+        return state;
+    }
+
     VOID CALLBACK OnDllNotification(ULONG, const void*, void*) {
         // Runs under the loader lock: only record that the module list changed.
         g_modulesChanged.store(true, std::memory_order_release);
@@ -273,6 +283,7 @@ namespace ProductExtension {
 
     void BecomeHost() {
         g_host.store(&kOwnerHost, std::memory_order_release);
+        if (SharedViewers* const state = ViewersState()) state->ownerKnows.store(1, std::memory_order_release);
     }
 
     void Refresh(bool force) {
@@ -340,6 +351,21 @@ namespace ProductExtension {
     bool IsWorldViewReplaced() {
         const std::atomic<std::uint32_t>* const flags = SharedWorldViewFlags();
         return flags && flags->load(std::memory_order_acquire) != 0;
+    }
+
+    void SetViewers(const ProductViewersApi* viewers) {
+        if (SharedViewers* const state = ViewersState()) state->viewers.store(viewers, std::memory_order_release);
+    }
+
+    const ProductViewersApi* Viewers() {
+        const SharedViewers* const state = ViewersState();
+        const ProductViewersApi* const viewers = state ? state->viewers.load(std::memory_order_acquire) : nullptr;
+        return viewers && viewers->structSize >= sizeof(ProductViewersApi) ? viewers : nullptr;
+    }
+
+    bool OwnerKnowsViewers() {
+        const SharedViewers* const state = ViewersState();
+        return state && state->ownerKnows.load(std::memory_order_acquire) != 0;
     }
 
     void OnRenderFrame(const ProductPresentFrame& frame) {

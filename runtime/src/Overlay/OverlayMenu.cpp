@@ -4,10 +4,12 @@
 #include <cfloat>
 #include <cmath>
 #include <filesystem>
+#include <optional>
 
 #include "ext/imgui/imgui.h"
 #include "ext/imgui/imgui_internal.h"
 #include "src/Input/InputBinding.h"
+#include "src/Overlay/Audience.h"
 #include "src/Overlay/FirstLoadNotice.h"
 #include "src/Overlay/MenuLogo.h"
 #include "src/Overlay/MenuSearch.h"
@@ -446,7 +448,12 @@ namespace {
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             const float alpha = ImGui::GetStyle().Alpha;
             // The menu floats over the game on a soft shadow.
-            UiWidgets::DrawShadow(ImGui::GetBackgroundDrawList(), windowPos, ImVec2(windowPos.x + windowSize.x, windowPos.y + windowSize.y), Metrics::WindowRounding, 0.6f * g_menuPresence);
+            {
+                ImDrawList* const ground = ImGui::GetBackgroundDrawList();
+                std::optional<Audience::Only> player;
+                if (const ProductViewersApi* const viewers = ProductExtension::Viewers(); viewers && viewers->hidesMenu()) player.emplace(ground, Audience::Who::Player);
+                UiWidgets::DrawShadow(ground, windowPos, ImVec2(windowPos.x + windowSize.x, windowPos.y + windowSize.y), Metrics::WindowRounding, 0.6f * g_menuPresence);
+            }
 
             DrawBrand(drawList, windowPos, alpha);
             const ImVec2 pagePosition(windowPos.x, windowPos.y + kToolbarHeight);

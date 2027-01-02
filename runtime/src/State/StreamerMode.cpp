@@ -37,6 +37,7 @@ namespace {
         // NameKeys of friends and party members, 0 in empty slots.
         std::array<std::atomic<std::uint64_t>, kFriendSlots> friends;
         std::array<std::atomic<std::uint64_t>, std::tuple_size_v<Lineup>> lineup;
+        std::atomic<std::uint32_t> onlyFromViewers;
     };
 
     SharedState* State() {
@@ -141,11 +142,21 @@ namespace StreamerMode {
         return state && state->enabled.load(std::memory_order_relaxed) != 0;
     }
 
-    void Configure(const bool inWolper, const Options& options) {
+    bool OnlyFromViewers() {
+        const SharedState* const state = State();
+        return state && state->enabled.load(std::memory_order_relaxed) != 0 && state->onlyFromViewers.load(std::memory_order_relaxed) != 0;
+    }
+
+    bool HidesFromPlayer() {
+        return Enabled() && !OnlyFromViewers();
+    }
+
+    void Configure(const bool inWolper, const Options& options, const bool onlyFromViewers) {
         SharedState* const state = State();
         if (!state) return;
         const std::uint32_t shown = (options.hideLocal ? 0u : ShowLocal) | (options.hideOthers ? 0u : ShowOthers) | (options.hideFriends ? 0u : ShowFriends);
         state->shown.store(shown, std::memory_order_relaxed);
+        state->onlyFromViewers.store(onlyFromViewers ? 1u : 0u, std::memory_order_relaxed);
         state->enabled.store(inWolper ? 1u : 0u, std::memory_order_relaxed);
     }
 
@@ -219,5 +230,15 @@ namespace StreamerMode {
         if (local || IsLocalName(name)) return kLocalStandIn;
         const std::string numbered = Numbered(NumberPlayers(CurrentLineup(), match), NameKey(name), ally);
         return numbered.empty() ? kStrangerStandIn : numbered;
+    }
+
+    Names NamesOf(const std::string_view name, const bool local) {
+        std::string viewers = PlayerName(name, local);
+        return {OnlyFromViewers() ? std::string(name) : viewers, viewers};
+    }
+
+    Names NamesOf(const std::string_view name, const bool local, const bool ally) {
+        std::string viewers = PlayerName(name, local, ally);
+        return {OnlyFromViewers() ? std::string(name) : viewers, viewers};
     }
 } // namespace StreamerMode

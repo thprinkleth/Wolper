@@ -8,6 +8,8 @@
 
 #include "ext/imgui/imgui.h"
 
+struct ID3D11Texture2D;
+
 using ProductExtensionDrawRailGlyphFn = void(__cdecl*)(ImDrawList*, ImVec2, float, ImU32);
 using ProductExtensionRenderOverlayFn = void(__cdecl*)(ImGuiContext*, ImGuiMemAllocFunc, ImGuiMemFreeFunc, void*, bool);
 using ProductExtensionHandleWndProcFn = bool(__cdecl*)(UINT, WPARAM, LPARAM);
@@ -88,6 +90,20 @@ struct ProductExtensionApi {
     void(__cdecl* onFrameDrawn)(const ProductPresentFrame*);
 };
 
+// A product that shows the game to others while it is played, such as a live
+// stream. The overlay owner then draws the overlay a second time, as they are
+// meant to see it. All are called on the presentation thread. An owner that
+// does not know this never calls it, so it needs no new version of the API.
+struct ProductViewersApi {
+    std::uint32_t structSize;
+    // Whether the product takes a picture of the frame being presented.
+    bool(__cdecl* wantsPicture)();
+    // That picture, which is only there during the call.
+    void(__cdecl* onPicture)(const ProductPresentFrame*, ID3D11Texture2D*);
+    bool(__cdecl* hidesNames)();
+    bool(__cdecl* hidesMenu)();
+};
+
 // One loaded Wolper module, from its WolperQueryModule export.
 struct ProductModuleApi {
     std::uint32_t structSize;
@@ -132,6 +148,14 @@ namespace ProductExtension {
     // Cross-module process-local state for products replacing the live world view.
     void SetWorldViewReplaced(std::uint32_t productFlag, bool replaced);
     bool IsWorldViewReplaced();
+    // For the one product that shows the game to others: from any thread, null
+    // once it no longer does. The struct has to stay for good, since the
+    // presentation thread may still be using it.
+    void SetViewers(const ProductViewersApi* viewers);
+    // Null while nobody else watches.
+    const ProductViewersApi* Viewers();
+    // False while the overlay belongs to a module from before there were viewers.
+    bool OwnerKnowsViewers();
 
     void OnRenderFrame(const ProductPresentFrame& frame);
     void OnPresent(const ProductPresentFrame& frame);

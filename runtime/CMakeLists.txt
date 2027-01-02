@@ -277,6 +277,7 @@ set(WOLPER_RUNTIME_COMMON_SOURCES
     "${WOLPER_RUNTIME_ROOT}/src/Hooks/HookRuntime.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Input/InputBinding.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Input/PlayStationGamepad.cpp"
+    "${WOLPER_RUNTIME_ROOT}/src/Overlay/Audience.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/FirstLoadNotice.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/HudCard.cpp"
     "${WOLPER_RUNTIME_ROOT}/src/Overlay/KeyMap.cpp"

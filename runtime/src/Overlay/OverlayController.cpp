@@ -56,6 +56,17 @@ namespace {
                         current.inGame ? 1 : 0, current.inDraft ? 1 : 0, current.matchStarted ? 1 : 0, current.clientAcceptsInput ? 1 : 0, current.foreground ? 1 : 0, current.hostWindow, current.engine, current.localPlayer, current.localController, current.hud, current.localPawn, current.replicationInfo, current.playerCamera, current.worldInfo, current.gameReplicationInfo, current.localWeapon,
                         current.clientSettings);
     }
+
+    void UpdateStreamerMode() {
+        const ProductViewersApi* const viewers = ProductExtension::Viewers();
+        const bool fromViewers = viewers && viewers->hidesNames();
+        // Viewers see no name unless Streamer mode is on and lets some through.
+        const StreamerMode::Options options = overlayState.streamerMode ? StreamerMode::Options{overlayState.streamerHideLocal, overlayState.streamerHideOthers, overlayState.streamerHideFriends} : StreamerMode::Options{};
+        const bool hidesAny = options.hideLocal || options.hideOthers;
+        const bool fromPlayer = overlayState.streamerMode && hidesAny && !overlayState.streamerGameOnly;
+        StreamerMode::Configure(fromPlayer || (fromViewers && hidesAny), options, !fromPlayer);
+        StreamerModeHook::Update((overlayState.streamerMode || fromViewers) && hidesAny, options);
+    }
 } // namespace
 
 void UpdateOverlayRuntime() {
@@ -72,10 +83,7 @@ void UpdateOverlayRuntime() {
     MatchInvite::EnsureInstalled();
 
     const bool inGame = GameContext::RefreshObjects();
-    const StreamerMode::Options streamerOptions{overlayState.streamerHideLocal, overlayState.streamerHideOthers, overlayState.streamerHideFriends};
-    const bool streamerHidesAny = overlayState.streamerMode && (streamerOptions.hideLocal || streamerOptions.hideOthers);
-    StreamerMode::Configure(streamerHidesAny && !overlayState.streamerGameOnly, streamerOptions);
-    StreamerModeHook::Update(streamerHidesAny, streamerOptions);
+    UpdateStreamerMode();
     const bool inDraft = GameContext::isInDraft.load(std::memory_order_acquire);
     const bool foreground = HookRuntime::window && GetForegroundWindow() == HookRuntime::window;
     const bool hostMatchStarted = GameContext::matchStarted.load(std::memory_order_acquire);
